@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type {
   EQPresetId,
   EqualizerBands,
@@ -23,39 +23,47 @@ import {
   loadArtistPortraits,
   loadRecentSearches,
   loadSettings,
+  loadVideoThumbnails,
+  removeStarterLibrary,
   saveArtistPortraits,
-  saveAudioBlob,
+  saveImportedTrack,
   savePlaylist,
   saveRecentSearches,
   saveSettings,
   saveTrack,
-  seedInitialLibraryIfNeeded,
+  saveVideoThumbnail,
   type LibraryBackupPayload,
+  type VideoThumbnail,
 } from '../utils/db';
 import {
+  cleanTrackTitle,
   computeTrackFingerprint,
+  isMusicVideoFile,
   isSupportedAudioFile,
-  parseAudioMetadataFromBytes,
+  readAudioMetadata,
 } from '../utils/audioTags';
+import { hasVisibleArtwork, probeMedia } from '../utils/mediaArtwork';
 import { EQ_PRESETS } from '../utils/musicMath';
 import { extractDominantColor, getContrastTextForHex, hexToRgbString } from '../utils/synthAudio';
 
 export interface ImportSummary {
   imported: Track[];
   skippedDuplicates: string[];
-  failedFiles: string[];
+  failedFiles: File[];
+  unsupportedCount: number;
 }
 
 interface LibraryContextValue {
   isLoading: boolean;
   tracks: Track[];
   playlists: Playlist[];
+  playlistCovers: ReadonlyMap<string, string | string[]>;
   history: ListeningEvent[];
   settings: UserSettings;
   recentSearches: string[];
   artistPortraits: Record<string, string>;
   refreshLibrary: () => Promise<void>;
-  importAudioFiles: (files: File[], allowDuplicates?: boolean) => Promise<ImportSummary>;
+  importAudioFiles: (files: File[], allowDuplicates?: boolean, onProgress?: (processed: number) => void) => Promise<ImportSummary>;
   updateTrackMetadata: (trackId: string, patch: Partial<Track>) => Promise<void>;
   toggleLikeTrack: (trackId: string) => Promise<void>;
   deleteTrack: (trackId: string) => Promise<void>;
@@ -82,29 +90,49 @@ interface LibraryContextValue {
 
 const LibraryContext = createContext<LibraryContextValue | null>(null);
 
-async function probeAudioDuration(file: File): Promise<number> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
-    const audio = new Audio();
-    audio.preload = 'metadata';
-    const cleanup = () => URL.revokeObjectURL(url);
-    audio.onloadedmetadata = () => {
-      const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
-      cleanup();
-      resolve(dur);
-    };
-    audio.onerror = () => {
-      cleanup();
-      resolve(0);
-    };
-    audio.src = url;
-  });
-}
-
 export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [videoThumbnails, setVideoThumbnails] = useState<Record<string, VideoThumbnail>>({});
+  const [legacyVideos, setLegacyVideos] = useState<Track[]>([]);
+  const artworkTracks = useMemo(() => tracks.map((track) => {
+    const cached = videoThumbnails[track.audioBlobId];
+    if (!cached) return track;
+    return {
+      ...track,
+      videoThumbnail: cached.url,
+      dominantColor: !track.customArtwork && cached.useAsCover ? cached.dominantColor ?? track.dominantColor : track.dominantColor,
+      coverDataUrl: !track.customArtwork && cached.useAsCover ? cached.url : track.coverDataUrl,
+    };
+  }), [tracks, videoThumbnails]);
+
+  const tracksWithArtwork = useMemo(() => {
+    const albumKey = (track: Track) => JSON.stringify([track.artist.toLowerCase(), track.album.toLowerCase()]);
+    const covers = new Map<string, Track>();
+    for (const track of artworkTracks) {
+      if (track.coverDataUrl && track.album && !['unknown album', 'imported singles'].includes(track.album.toLowerCase())) covers.set(albumKey(track), track);
+    }
+    return artworkTracks.map((track) => {
+      if (track.coverDataUrl) return track;
+      const albumTrack = covers.get(albumKey(track));
+      return albumTrack
+        ? { ...track, coverDataUrl: albumTrack.coverDataUrl, dominantColor: albumTrack.dominantColor }
+        : track;
+    });
+  }, [artworkTracks]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const playlistCovers = useMemo(() => {
+    const covers = new Map(tracksWithArtwork.map((track) => [track.id, track.coverDataUrl]));
+    return new Map(playlists.map((playlist) => {
+      const artwork = new Set<string>();
+      for (const id of playlist.trackIds) {
+        const cover = covers.get(id);
+        if (cover) artwork.add(cover);
+        if (artwork.size === 4) break;
+      }
+      return [playlist.id, playlist.coverDataUrl ?? [...artwork]];
+    }));
+  }, [playlists, tracksWithArtwork]);
   const [history, setHistory] = useState<ListeningEvent[]>([]);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -112,12 +140,15 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const applyThemeAndAccent = useCallback((nextSettings: UserSettings) => {
     const root = document.documentElement;
+    root.classList.toggle('syro-reduced-motion', nextSettings.reduceMotion);
     if (nextSettings.theme === 'dark') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
     root.style.setProperty('--accent', nextSettings.accentColor);
+    root.style.setProperty('--accent-hover', nextSettings.accentColor.toLowerCase() === '#1ed760'
+      ? '#3BE477' : 'color-mix(in srgb, var(--accent) 84%, white)');
     root.style.setProperty('--accent-rgb', hexToRgbString(nextSettings.accentColor));
     root.style.setProperty('--accent-contrast', getContrastTextForHex(nextSettings.accentColor));
   }, []);
@@ -125,8 +156,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const refreshLibrary = useCallback(async () => {
     setIsLoading(true);
     try {
-      await seedInitialLibraryIfNeeded();
-      const [loadedTracks, loadedPlaylists, loadedHistory, loadedSettings, loadedSearches, loadedPortraits] =
+      await removeStarterLibrary();
+      const [loadedTracks, loadedPlaylists, loadedHistory, loadedSettings, loadedSearches, loadedPortraits, cachedThumbnails] =
         await Promise.all([
           getAllTracks(),
           getAllPlaylists(),
@@ -134,9 +165,13 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
           loadSettings(),
           loadRecentSearches(),
           loadArtistPortraits(),
+          loadVideoThumbnails(),
         ]);
 
       setTracks(loadedTracks.sort((a, b) => b.addedAt - a.addedAt));
+      setVideoThumbnails(cachedThumbnails);
+      setLegacyVideos(loadedTracks.filter((track) => track.format === 'MP4'
+        && track.videoThumbnail === undefined && !cachedThumbnails[track.audioBlobId]));
       setPlaylists(loadedPlaylists.sort((a, b) => b.updatedAt - a.updatedAt));
       setHistory(loadedHistory.sort((a, b) => b.playedAt - a.playedAt));
       setSettings(loadedSettings);
@@ -152,29 +187,61 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     void refreshLibrary();
   }, [refreshLibrary]);
 
+  useEffect(() => {
+    let active = true;
+    async function backfillVideoThumbnails() {
+      for (const track of legacyVideos) {
+        if (!active) break;
+        try {
+          const blob = await getAudioBlob(track.audioBlobId);
+          if (!active || !blob) continue;
+          const { duration, coverDataUrl } = await probeMedia(blob, true, true);
+          if (!active || duration <= 0) continue;
+          const useAsCover = !track.coverDataUrl || !(await hasVisibleArtwork(track.coverDataUrl));
+          if (!active) continue;
+          const dominantColor = useAsCover && coverDataUrl
+            ? await extractDominantColor(coverDataUrl, track.dominantColor) : undefined;
+          if (!active) continue;
+          const thumbnail = { url: coverDataUrl, useAsCover, dominantColor };
+          await saveVideoThumbnail(track.audioBlobId, thumbnail);
+          if (active) setVideoThumbnails((previous) => ({ ...previous, [track.audioBlobId]: thumbnail }));
+        } catch {
+          // A failed thumbnail leaves the track playable with fallback art.
+        }
+      }
+    }
+    void backfillVideoThumbnails();
+    return () => { active = false; };
+  }, [legacyVideos]);
+
   const importAudioFiles = useCallback(
-    async (files: File[], allowDuplicates = false): Promise<ImportSummary> => {
+    async (files: File[], allowDuplicates = false, onProgress?: (processed: number) => void): Promise<ImportSummary> => {
       const imported: Track[] = [];
       const skippedDuplicates: string[] = [];
-      const failedFiles: string[] = [];
+      const failedFiles: File[] = [];
+      let unsupportedCount = 0;
+      let processed = 0;
 
-      const existingFingerprints = new Set(tracks.map((t) => t.fingerprint));
+      const existingFingerprints = new Set(tracks.flatMap((track) => [track.fingerprint, computeTrackFingerprint(track)]));
 
       for (const file of files) {
-        if (!isSupportedAudioFile(file.name, file.type)) {
-          failedFiles.push(file.name);
-          continue;
-        }
-
         try {
-          // Read header up to 2MB for metadata + embedded album cover
-          const sliceSize = Math.min(file.size, 2 * 1024 * 1024);
-          const buffer = await file.slice(0, sliceSize).arrayBuffer();
-          const meta = parseAudioMetadataFromBytes(new Uint8Array(buffer), file.name, file.type);
-          const duration = await probeAudioDuration(file);
+          if (!isSupportedAudioFile(file.name, file.type)) {
+            unsupportedCount++;
+            continue;
+          }
+          const meta = await readAudioMetadata(file);
+          const title = cleanTrackTitle(meta.title);
+          const isVideo = isMusicVideoFile(file.name, file.type);
+          const media = await probeMedia(file, isVideo, isVideo);
+          const { duration } = media;
+          if (duration <= 0) {
+            failedFiles.push(file);
+            continue;
+          }
 
           const fingerprint = computeTrackFingerprint({
-            title: meta.title,
+            title,
             artist: meta.artist,
             album: meta.album,
             duration,
@@ -182,19 +249,21 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
           });
 
           if (!allowDuplicates && existingFingerprints.has(fingerprint)) {
-            skippedDuplicates.push(`${meta.title} — ${meta.artist}`);
+            skippedDuplicates.push(`${title} — ${meta.artist}`);
             continue;
           }
 
           const id = `trk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
           const audioBlobId = `aud-${id}`;
-          await saveAudioBlob(audioBlobId, file);
 
-          const dominantColor = await extractDominantColor(meta.coverDataUrl, settings.accentColor);
+          const embeddedCover = meta.coverDataUrl && await hasVisibleArtwork(meta.coverDataUrl)
+            ? meta.coverDataUrl : null;
+          const coverDataUrl = embeddedCover ?? media.coverDataUrl;
+          const dominantColor = await extractDominantColor(coverDataUrl, settings.accentColor);
 
           const newTrack: Track = {
             id,
-            title: meta.title,
+            title,
             artist: meta.artist,
             album: meta.album,
             genre: meta.genre,
@@ -206,9 +275,10 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
             fileName: file.name,
             fingerprint,
             audioBlobId,
-            coverDataUrl: meta.coverDataUrl,
+            coverDataUrl,
+            videoThumbnail: isVideo ? media.coverDataUrl : undefined,
             dominantColor,
-            lyricsText: '',
+            lyricsText: meta.lyricsText,
             liked: false,
             playCount: 0,
             totalListeningMs: 0,
@@ -216,11 +286,13 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
             lastPlayedAt: null,
           };
 
-          await saveTrack(newTrack);
+          await saveImportedTrack(newTrack, file);
           existingFingerprints.add(fingerprint);
           imported.push(newTrack);
         } catch {
-          failedFiles.push(file.name);
+          failedFiles.push(file);
+        } finally {
+          onProgress?.(++processed);
         }
       }
 
@@ -228,7 +300,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setTracks((prev) => [...imported, ...prev]);
       }
 
-      return { imported, skippedDuplicates, failedFiles };
+      return { imported, skippedDuplicates, failedFiles, unsupportedCount };
     },
     [tracks, settings.accentColor],
   );
@@ -337,12 +409,11 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const createPlaylist = useCallback(
     async (name: string, description = '', initialTrackIds: string[] = []): Promise<Playlist> => {
       const now = Date.now();
-      const firstTrack = tracks.find((t) => initialTrackIds.includes(t.id));
       const newPlaylist: Playlist = {
         id: `pl-${now}-${Math.random().toString(36).slice(2, 7)}`,
         name: name.trim() || 'Untitled Playlist',
         description: description.trim(),
-        coverDataUrl: firstTrack?.coverDataUrl ?? null,
+        coverDataUrl: null,
         trackIds: [...initialTrackIds],
         createdAt: now,
         updatedAt: now,
@@ -351,19 +422,16 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setPlaylists((prev) => [newPlaylist, ...prev]);
       return newPlaylist;
     },
-    [tracks],
+    [],
   );
 
   const updatePlaylist = useCallback(async (playlistId: string, patch: Partial<Playlist>) => {
-    setPlaylists((prev) =>
-      prev.map((pl) => {
-        if (pl.id !== playlistId) return pl;
-        const updated = { ...pl, ...patch, updatedAt: Date.now() };
-        void savePlaylist(updated);
-        return updated;
-      }),
-    );
-  }, []);
+    const playlist = playlists.find((item) => item.id === playlistId);
+    if (!playlist) throw new Error('Playlist was removed.');
+    const updated = { ...playlist, ...patch, updatedAt: Date.now() };
+    await savePlaylist(updated);
+    setPlaylists((previous) => previous.map((item) => item.id === playlistId ? updated : item));
+  }, [playlists]);
 
   const deletePlaylist = useCallback(async (playlistId: string) => {
     await deletePlaylistRecord(playlistId);
@@ -375,11 +443,9 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setPlaylists((prev) =>
         prev.map((pl) => {
           if (pl.id !== playlistId) return pl;
-          const track = tracks.find((t) => t.id === trackId);
           const updated: Playlist = {
             ...pl,
             trackIds: [...pl.trackIds, trackId],
-            coverDataUrl: pl.coverDataUrl ?? track?.coverDataUrl ?? null,
             updatedAt: Date.now(),
           };
           void savePlaylist(updated);
@@ -387,7 +453,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }),
       );
     },
-    [tracks],
+    [],
   );
 
   const removeTrackFromPlaylist = useCallback(async (playlistId: string, trackIndex: number) => {
@@ -431,7 +497,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const updateSettings = useCallback(
     async (patch: Partial<UserSettings>) => {
       setSettings((prev) => {
-        const next = { ...prev, ...patch };
+        const next = { ...prev, ...patch, accentCustomized: patch.accentColor !== undefined || prev.accentCustomized };
         applyThemeAndAccent(next);
         void saveSettings(next);
         return next;
@@ -509,8 +575,9 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     <LibraryContext.Provider
       value={{
         isLoading,
-        tracks,
+        tracks: tracksWithArtwork,
         playlists,
+        playlistCovers,
         history,
         settings,
         recentSearches,

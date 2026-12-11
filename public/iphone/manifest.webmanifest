@@ -1,0 +1,11 @@
+{
+  "id": "/iphone/",
+  "name": "SYRO Music",
+  "short_name": "SYRO",
+  "start_url": "/iphone/",
+  "scope": "/iphone/",
+  "display": "standalone",
+  "background_color": "#100f18",
+  "theme_color": "#100f18",
+  "icons": [{ "src": "/syro-icon.png", "sizes": "256x256", "type": "image/png" }]
+}

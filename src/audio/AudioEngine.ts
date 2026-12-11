@@ -1,5 +1,7 @@
 import { EQ_FREQUENCIES, type EqualizerBands } from '../types/music';
 
+type AudioOutputContext = AudioContext & { setSinkId?: (deviceId: string) => Promise<void> };
+
 interface Deck {
   audio: HTMLAudioElement;
   gain: GainNode | null;
@@ -23,7 +25,7 @@ export interface AudioEngineCallbacks {
  * - MediaSession hardware key support
  */
 export class AudioEngine {
-  private ctx: AudioContext | null = null;
+  private ctx: AudioOutputContext | null = null;
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private filters: BiquadFilterNode[] = [];
@@ -56,6 +58,7 @@ export class AudioEngine {
       this.callbacks.onTimeUpdate(cur, dur);
 
       if (
+        !audio.paused &&
         this.crossfadeSeconds > 0 &&
         dur > this.crossfadeSeconds + 1.5 &&
         !this.crossfadeFiredForCurrentTrack &&
@@ -154,7 +157,12 @@ export class AudioEngine {
     return this.activeDeckKey === 'A' ? this.deckB : this.deckA;
   }
 
-  public async loadAndPlayBlob(blob: Blob, useCrossfade = false): Promise<void> {
+  public preparePlayback(): void {
+    this.ensureAudioGraph();
+    if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => {});
+  }
+
+  public async loadAndPlayBlob(blob: Blob, useCrossfade = false, position = 0): Promise<void> {
     this.ensureAudioGraph();
     if (this.ctx && this.ctx.state === 'suspended') {
       await this.ctx.resume().catch(() => {});
@@ -209,7 +217,7 @@ export class AudioEngine {
     if (outgoing.objectUrl) URL.revokeObjectURL(outgoing.objectUrl);
     outgoing.objectUrl = nextUrl;
     outgoing.audio.src = nextUrl;
-    outgoing.audio.currentTime = 0;
+    outgoing.audio.currentTime = position;
     outgoing.audio.volume = this.ctx ? 1 : this.muted ? 0 : this.volume;
 
     if (this.ctx && outgoing.gain) {
@@ -246,6 +254,17 @@ export class AudioEngine {
       const max = Number.isFinite(deck.audio.duration) ? deck.audio.duration : seconds;
       deck.audio.currentTime = Math.max(0, Math.min(seconds, max));
     }
+  }
+
+  public static supportsOutputSelection(): boolean {
+    const prototype: AudioOutputContext | undefined = window.AudioContext?.prototype;
+    return typeof prototype?.setSinkId === 'function';
+  }
+
+  public async setOutputDevice(deviceId: string): Promise<void> {
+    this.ensureAudioGraph();
+    if (!this.ctx?.setSinkId) throw new Error('Audio output selection is unavailable.');
+    await this.ctx.setSinkId(deviceId);
   }
 
   public setVolume(vol: number, muted: boolean): void {

@@ -7,6 +7,7 @@ const textDecoderUtf16Be = new TextDecoder('utf-16be');
 
 export function formatExtensionToCodec(fileName: string, mimeType = ''): string {
   const ext = fileName.split('.').pop()?.toUpperCase() ?? '';
+  if (isMusicVideoFile(fileName, mimeType)) return 'MP4';
   if (['MP3', 'FLAC', 'WAV', 'M4A', 'AAC', 'OGG', 'OPUS', 'WEBM', 'AIFF'].includes(ext)) {
     return ext;
   }
@@ -18,12 +19,33 @@ export function formatExtensionToCodec(fileName: string, mimeType = ''): string 
   return 'AUDIO';
 }
 
+const OFFICIAL_VIDEO_LABEL = String.raw`(?:official\s+(?:music\s+)?video|official\s+(?:audio|lyric\s+video)|vevo)`;
+const VIDEO_LABEL = String.raw`(?:${OFFICIAL_VIDEO_LABEL}|music\s+video|hq|4k)`;
+const VIDEO_SUFFIX = new RegExp(
+  String.raw`(?:\s*(?:\(\s*${VIDEO_LABEL}\s*\)|\[\s*${VIDEO_LABEL}\s*\])|\s*[-\u2013\u2014|\u2022]\s*${VIDEO_LABEL}|\s+${OFFICIAL_VIDEO_LABEL})$`,
+  'iu',
+);
+
+export function cleanTrackTitle(title: string): string {
+  let cleaned = title.trim().replace(/\.(?:mp3|wav|flac|m4a|aac|ogg|opus|webm|aiff|mp4)$/iu, '');
+  for (let previous = ''; cleaned !== previous;) {
+    previous = cleaned;
+    cleaned = cleaned.replace(VIDEO_SUFFIX, '').trim();
+  }
+  return cleaned || title.trim();
+}
+
+export function cleanTrackArtist(artist: string): string {
+  const cleaned = artist.trim().replace(/(?:\s*\(vevo\)|\s*\[vevo\]|\s+vevo)$/iu, '');
+  return cleaned.replace(/(?<=[a-z0-9])VEVO$/u, '').trim() || artist;
+}
+
 export function cleanFileTitle(fileName: string): {
   title: string;
   artist: string;
   trackNumber: number | null;
 } {
-  const base = fileName.replace(/\.[^/.]+$/, '').trim();
+  const base = cleanTrackTitle(fileName.replace(/\.[^/.]+$/, '').replace(/\s+(?:HQ|4K)$/iu, ''));
   let trackNumber: number | null = null;
   let cleaned = base;
 
@@ -36,10 +58,10 @@ export function cleanFileTitle(fileName: string): {
     }
   }
 
-  const dashParts = cleaned.split(/\s+-\s+/);
+  const dashParts = cleaned.split(/\s+[-\u2013\u2014]\s+/u);
   if (dashParts.length >= 2) {
     return {
-      artist: dashParts[0].trim() || 'Unknown Artist',
+      artist: cleanTrackArtist(dashParts[0]) || 'Unknown Artist',
       title: dashParts.slice(1).join(' - ').trim() || cleaned,
       trackNumber,
     };
@@ -128,6 +150,7 @@ function parseId3v2(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
   }
 
   const out: Partial<ParsedAudioMetadata> = {};
+  let frontCoverFound = false;
 
   while (offset + 10 <= tagEnd) {
     const frameId = textDecoderLatin1.decode(bytes.subarray(offset, offset + 4));
@@ -138,7 +161,7 @@ function parseId3v2(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
         ? readSynchsafeInt(bytes[offset + 4], bytes[offset + 5], bytes[offset + 6], bytes[offset + 7])
         : readUint32BE(bytes, offset + 4);
 
-    if (frameSize <= 0 || offset + 10 + frameSize > bytes.length) break;
+    if (frameSize <= 0 || offset + 10 + frameSize > tagEnd) break;
 
     const payload = bytes.subarray(offset + 10, offset + 10 + frameSize);
     offset += 10 + frameSize;
@@ -160,11 +183,13 @@ function parseId3v2(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
       const rawTrack = decodeId3Text(payload.subarray(1), payload[0]);
       const parsed = Number.parseInt(rawTrack.split('/')[0], 10);
       if (Number.isFinite(parsed) && parsed > 0) out.trackNumber = parsed;
-    } else if (frameId === 'APIC' && payload.length > 4 && !out.coverDataUrl) {
+    } else if (frameId === 'APIC' && payload.length > 4 && !frontCoverFound) {
       const enc = payload[0];
       let p = 1;
       while (p < payload.length && payload[p] !== 0) p++;
       const mime = textDecoderLatin1.decode(payload.subarray(1, p)) || 'image/jpeg';
+      const isFrontCover = payload[p + 1] === 3;
+      if (out.coverDataUrl && !isFrontCover) continue;
       p += 2; // skip null + picture type
       if (enc === 1 || enc === 2) {
         while (p + 1 < payload.length && !(payload[p] === 0 && payload[p + 1] === 0)) {
@@ -180,6 +205,7 @@ function parseId3v2(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
         if (imgBytes.length > 32) {
           const safeMime = mime.startsWith('image/') ? mime : 'image/jpeg';
           out.coverDataUrl = `data:${safeMime};base64,${uint8ToBase64(imgBytes)}`;
+          frontCoverFound = isFrontCover;
         }
       }
     }
@@ -229,6 +255,7 @@ function parseFlacMetadata(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
           if (key === 'TITLE') out.title = val;
           else if (key === 'ARTIST') out.artist = val;
           else if (key === 'ALBUM') out.album = val;
+          else if (key === 'LYRICS' || key === 'UNSYNCEDLYRICS') out.lyricsText = val;
           else if (key === 'GENRE') out.genre = val;
           else if (key === 'DATE' || key === 'YEAR') {
             const m = val.match(/\d{4}/);
@@ -270,25 +297,30 @@ function parseFlacMetadata(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
 function parseMp4Metadata(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
   if (bytes.length < 16) return {};
   const boxType = textDecoderLatin1.decode(bytes.subarray(4, 8));
-  if (boxType !== 'ftyp') return {};
+  if (boxType !== 'ftyp' && boxType !== 'moov') return {};
 
   const out: Partial<ParsedAudioMetadata> = {};
+  let albumArtist = '';
 
   const scanContainer = (start: number, end: number) => {
     let pos = start;
     while (pos + 8 <= end) {
       let size = readUint32BE(bytes, pos);
       const name = textDecoderLatin1.decode(bytes.subarray(pos + 4, pos + 8));
+      const headerSize = size === 1 ? 16 : 8;
+      if (size === 1 && pos + headerSize <= end) {
+        size = readUint32BE(bytes, pos + 8) * 2 ** 32 + readUint32BE(bytes, pos + 12);
+      }
       if (size === 0) size = end - pos;
-      if (size < 8 || pos + size > end) break;
+      if (size < headerSize || pos + size > end) break;
 
       if (name === 'moov' || name === 'udta' || name === 'ilst') {
-        scanContainer(pos + 8, pos + size);
+        scanContainer(pos + headerSize, pos + size);
       } else if (name === 'meta') {
-        scanContainer(pos + 12, pos + size);
-      } else if (name === '\xa9nam' || name === '\xa9ART' || name === '\xa9alb' || name === '\xa9gen' || name === '\xa9day' || name === 'trkn' || name === 'covr') {
+        scanContainer(pos + headerSize + 4, pos + size);
+      } else if (name === '\xa9nam' || name === '\xa9ART' || name === 'aART' || name === '\xa9lyr' || name === '\xa9alb' || name === '\xa9gen' || name === '\xa9day' || name === 'trkn' || name === 'covr') {
         // Look inside for 'data' sub-atom
-        let inner = pos + 8;
+        let inner = pos + headerSize;
         while (inner + 16 <= pos + size) {
           const subSize = readUint32BE(bytes, inner);
           const subName = textDecoderLatin1.decode(bytes.subarray(inner + 4, inner + 8));
@@ -298,6 +330,8 @@ function parseMp4Metadata(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
             const payload = bytes.subarray(inner + 16, inner + subSize);
             if (name === '\xa9nam') out.title = textDecoderUtf8.decode(payload).trim();
             else if (name === '\xa9ART') out.artist = textDecoderUtf8.decode(payload).trim();
+            else if (name === 'aART') albumArtist = textDecoderUtf8.decode(payload).trim();
+            else if (name === '\xa9lyr') out.lyricsText = textDecoderUtf8.decode(payload).trim();
             else if (name === '\xa9alb') out.album = textDecoderUtf8.decode(payload).trim();
             else if (name === '\xa9gen') out.genre = textDecoderUtf8.decode(payload).trim();
             else if (name === '\xa9day') {
@@ -319,6 +353,7 @@ function parseMp4Metadata(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
   };
 
   scanContainer(0, bytes.length);
+  out.artist ||= albumArtist;
   return out;
 }
 
@@ -365,10 +400,25 @@ function parseWavInfoMetadata(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
   return out;
 }
 
+function parseId3v1(bytes: Uint8Array): Partial<ParsedAudioMetadata> {
+  if (bytes.length !== 128 || textDecoderLatin1.decode(bytes.subarray(0, 3)) !== 'TAG') return {};
+  const field = (start: number, end: number) =>
+    textDecoderLatin1.decode(bytes.subarray(start, end)).replace(/\0.*$/, '').trim();
+  const year = field(93, 97);
+  return {
+    title: field(3, 33),
+    artist: field(33, 63),
+    album: field(63, 93),
+    year: /^\d{4}$/.test(year) ? Number(year) : null,
+    trackNumber: bytes[125] === 0 && bytes[126] !== 0 ? bytes[126] : null,
+  };
+}
+
 export function parseAudioMetadataFromBytes(
   bytes: Uint8Array,
   fileName: string,
   mimeType = '',
+  legacyTags: Partial<ParsedAudioMetadata> = {},
 ): ParsedAudioMetadata {
   const fallback = cleanFileTitle(fileName);
   const format = formatExtensionToCodec(fileName, mimeType);
@@ -378,22 +428,64 @@ export function parseAudioMetadataFromBytes(
     parsed = parseId3v2(bytes);
   } else if (bytes[0] === 0x66 && bytes[1] === 0x4c && bytes[2] === 0x61 && bytes[3] === 0x43) {
     parsed = parseFlacMetadata(bytes);
-  } else if (bytes.length >= 8 && textDecoderLatin1.decode(bytes.subarray(4, 8)) === 'ftyp') {
+  } else if (bytes.length >= 8 && ['ftyp', 'moov'].includes(textDecoderLatin1.decode(bytes.subarray(4, 8)))) {
     parsed = parseMp4Metadata(bytes);
   } else if (bytes.length >= 12 && textDecoderLatin1.decode(bytes.subarray(0, 4)) === 'RIFF') {
     parsed = parseWavInfoMetadata(bytes);
   }
 
   return {
-    title: parsed.title || fallback.title,
-    artist: parsed.artist || fallback.artist,
-    album: parsed.album || 'Imported Singles',
+    title: parsed.title || legacyTags.title || fallback.title,
+    lyricsText: parsed.lyricsText || '',
+    artist: parsed.artist || legacyTags.artist || fallback.artist,
+    album: parsed.album || legacyTags.album || 'Imported Singles',
     genre: parsed.genre || 'Personal Collection',
-    year: parsed.year ?? null,
-    trackNumber: parsed.trackNumber ?? fallback.trackNumber,
+    year: parsed.year ?? legacyTags.year ?? null,
+    trackNumber: parsed.trackNumber ?? legacyTags.trackNumber ?? fallback.trackNumber,
     coverDataUrl: parsed.coverDataUrl ?? null,
     format,
   };
+}
+
+export async function readAudioMetadata(file: File): Promise<ParsedAudioMetadata> {
+  const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const limit = 24 * 1024 * 1024;
+
+  if (['ftyp', 'moov'].includes(textDecoderLatin1.decode(header.subarray(4, 8))) || /\.(mp4|m4a)$/i.test(file.name)) {
+    // MP4 and M4A can put metadata after the media payload. Read box headers
+    // to locate it without loading the whole audio or video file into memory.
+    let offset = 0;
+    while (offset + 8 <= file.size) {
+      const box = new Uint8Array(await file.slice(offset, offset + 16).arrayBuffer());
+      const sizeField = readUint32BE(box, 0);
+      const headerSize = sizeField === 1 ? 16 : 8;
+      const size = sizeField === 0 ? file.size - offset : sizeField === 1
+        ? readUint32BE(box, 8) * 2 ** 32 + readUint32BE(box, 12)
+        : sizeField;
+      if (!Number.isSafeInteger(size) || size < headerSize || size > file.size - offset) break;
+      if (textDecoderLatin1.decode(box.subarray(4, 8)) === 'moov') {
+        if (size <= limit) {
+          const metadata = await file.slice(offset, offset + size).arrayBuffer();
+          return parseAudioMetadataFromBytes(new Uint8Array(metadata), file.name, file.type);
+        }
+        break;
+      }
+      offset += size;
+    }
+    return parseAudioMetadataFromBytes(header, file.name, file.type);
+  }
+
+  let bytesToRead = 2 * 1024 * 1024;
+  const signature = textDecoderLatin1.decode(header.subarray(0, 4));
+  if (signature === 'fLaC') bytesToRead = limit;
+  if (signature.startsWith('ID3') && header.length >= 10) {
+    bytesToRead = Math.min(limit, 10 + readSynchsafeInt(header[6], header[7], header[8], header[9]));
+  }
+  const bytes = new Uint8Array(await file.slice(0, bytesToRead).arrayBuffer());
+  const legacyTags = /\.mp3$/i.test(file.name) && file.size >= 128
+    ? parseId3v1(new Uint8Array(await file.slice(-128).arrayBuffer()))
+    : undefined;
+  return parseAudioMetadataFromBytes(bytes, file.name, file.type, legacyTags);
 }
 
 export function computeTrackFingerprint(input: {
@@ -453,7 +545,11 @@ export function findActiveLyricIndex(lines: LyricLine[], currentTimeSec: number)
   return activeIdx;
 }
 
+export function isMusicVideoFile(fileName: string, mimeType = ''): boolean {
+  return /\.mp4$/i.test(fileName) || mimeType === 'video/mp4';
+}
+
 export function isSupportedAudioFile(fileName: string, mimeType = ''): boolean {
-  if (mimeType.startsWith('audio/')) return true;
+  if (mimeType.startsWith('audio/') || isMusicVideoFile(fileName, mimeType)) return true;
   return /\.(mp3|wav|flac|m4a|aac|ogg|opus|webm|aiff)$/i.test(fileName);
 }

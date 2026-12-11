@@ -135,53 +135,66 @@ export function getRecommendedTracks(tracks: Track[], limit = 8): Track[] {
     .map((item) => item.track);
 }
 
-export function buildPersonalizedMixes(tracks: Track[]): PersonalizedMix[] {
-  if (tracks.length === 0) return [];
+export function buildPersonalizedMixes(tracks: Track[], playlists: Playlist[] = []): PersonalizedMix[] {
+  const savedIds = new Set(playlists.flatMap((playlist) => playlist.trackIds));
+  const affinity = (track: Track) => Math.min(track.playCount, 20) * 2 + Number(track.liked) * 8
+    + Number(savedIds.has(track.id)) * 4;
+  const ordered = [...tracks].sort((a, b) => affinity(b) - affinity(a) || (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0));
   const mixes: PersonalizedMix[] = [];
-
-  // Group by top genres
-  const genreBuckets = new Map<string, Track[]>();
-  for (const t of tracks) {
-    const list = genreBuckets.get(t.genre) ?? [];
-    list.push(t);
-    genreBuckets.set(t.genre, list);
-  }
-
-  const sortedGenres = [...genreBuckets.entries()].sort((a, b) => {
-    const scoreA = a[1].reduce((sum, t) => sum + t.playCount + (t.liked ? 2 : 0), 0);
-    const scoreB = b[1].reduce((sum, t) => sum + t.playCount + (t.liked ? 2 : 0), 0);
-    return scoreB - scoreA || b[1].length - a[1].length;
-  });
-
-  sortedGenres.slice(0, 3).forEach(([genre, genreTracks], idx) => {
-    const ordered = [...genreTracks].sort(
-      (a, b) => b.playCount - a.playCount || (b.liked ? 1 : 0) - (a.liked ? 1 : 0),
-    );
-    const lead = ordered[0];
+  function add(id: string, title: string, subtitle: string, accent: string, candidates: Track[], minimum = 3) {
+    if (candidates.length < minimum) return;
+    const selection = candidates.slice(0, 24);
     mixes.push({
-      id: `mix-genre-${idx + 1}`,
-      title: `${genre} Mix`,
-      subtitle: `${ordered.map((t) => t.artist).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(', ')}`,
-      accent: lead?.dominantColor ?? '#3B82F6',
-      coverDataUrl: lead?.coverDataUrl ?? null,
-      trackIds: ordered.map((t) => t.id),
-    });
-  });
-
-  // Heavy Rotation Mix
-  const heavy = getMostPlayedTracks(tracks, 12);
-  if (heavy.length > 0) {
-    mixes.push({
-      id: 'mix-heavy-rotation',
-      title: 'On Repeat Mix',
-      subtitle: 'Tracks you keep coming back to',
-      accent: heavy[0].dominantColor,
-      coverDataUrl: heavy[0].coverDataUrl,
-      trackIds: heavy.map((t) => t.id),
+      id, title, subtitle, accent,
+      coverDataUrl: selection.find((track) => track.coverDataUrl)?.coverDataUrl ?? null,
+      trackIds: selection.map((track) => track.id),
     });
   }
 
-  return mixes.slice(0, 4);
+  const genres = new Map<string, Track[]>();
+  const dailyArtists = new Map<string, Track[]>();
+  for (const track of ordered) {
+    if (!['personal collection', 'unknown genre', ''].includes(track.genre.trim().toLowerCase())) {
+      const key = track.genre.trim().toLowerCase();
+      const group = genres.get(key) ?? [];
+      group.push(track);
+      genres.set(key, group);
+    }
+    if (track.artist !== 'Unknown Artist') {
+      const group = dailyArtists.get(track.artist) ?? [];
+      group.push(track);
+      dailyArtists.set(track.artist, group);
+    }
+  }
+  const featured = [...dailyArtists.entries()].filter(([, catalog]) => catalog.some((track) => affinity(track) > 0));
+  const usedArtists = new Set<string>();
+  for (const [artist, catalog] of featured) {
+    if (usedArtists.has(artist)) continue;
+    const mainGenre = catalog.find((track) => genres.has(track.genre.trim().toLowerCase()))?.genre.trim().toLowerCase();
+    const neighbors = mainGenre ? (genres.get(mainGenre) ?? []).filter((track) => track.artist !== artist && !usedArtists.has(track.artist)) : [];
+    const selection = [...catalog.slice(0, 8), ...neighbors];
+    const number = mixes.length + 1;
+    add(`mix-daily-${encodeURIComponent(artist)}`, `Daily Mix ${String(number).padStart(2, '0')}`,
+      neighbors.length ? `Led by ${artist}, with related artists` : `A rotation from ${artist}`,
+      number === 1 ? '#9ce5ad' : '#f0c577', selection, 4);
+    if (mixes.length === number) {
+      usedArtists.add(artist);
+      for (const track of neighbors.slice(0, 16)) usedArtists.add(track.artist);
+    }
+    if (mixes.length >= 2) break;
+  }
+  const genreColors = ['#e2aa73', '#8cd4d1', '#d3ca80', '#dca288'];
+  [...genres.values()].filter((group) => group.length >= 3).slice(0, 4).forEach((group, index) => {
+    const genre = group[0].genre.trim();
+    add(`mix-genre-${encodeURIComponent(genre.toLowerCase())}`, `${genre} Mix`,
+      [...new Set(group.map((track) => track.artist).filter((artist) => artist !== 'Unknown Artist'))].slice(0, 3).join(', ') || `${genre} from your library`,
+      genreColors[index], group);
+  });
+  add('mix-heavy-rotation', 'On Repeat', 'Tracks you keep coming back to', '#a7c0fb',
+    ordered.filter((track) => track.playCount >= 2));
+  add('mix-rediscover', 'Rediscover your library', 'Saved gems and tracks you rarely play', '#e7bca7',
+    [...tracks].filter((track) => track.playCount < 2).sort((a, b) => affinity(b) - affinity(a) || a.addedAt - b.addedAt), 4);
+  return mixes;
 }
 
 export function deriveArtists(tracks: Track[]): ArtistSummary[] {
@@ -197,7 +210,8 @@ export function deriveArtists(tracks: Track[]): ArtistSummary[] {
   >();
 
   for (const t of tracks) {
-    const entry = map.get(t.artist) ?? {
+    const key = t.artist.trim().toLowerCase();
+    const entry = map.get(key) ?? {
       tracks: [],
       albums: new Set<string>(),
       totalListeningMs: 0,
@@ -205,18 +219,18 @@ export function deriveArtists(tracks: Track[]): ArtistSummary[] {
       playCount: 0,
     };
     entry.tracks.push(t);
-    entry.albums.add(t.album);
+    entry.albums.add(t.album.trim().toLowerCase());
     entry.totalListeningMs += t.totalListeningMs;
     entry.totalDurationSec += t.duration;
     entry.playCount += t.playCount;
-    map.set(t.artist, entry);
+    map.set(key, entry);
   }
 
-  return [...map.entries()]
-    .map(([name, entry]) => {
+  return [...map.values()]
+    .map((entry) => {
       const lead = entry.tracks.find((t) => t.coverDataUrl) ?? entry.tracks[0];
       return {
-        name,
+        name: entry.tracks[0].artist,
         trackCount: entry.tracks.length,
         albumCount: entry.albums.size,
         totalListeningMs: entry.totalListeningMs,
@@ -243,7 +257,7 @@ export function deriveAlbums(tracks: Track[]): AlbumSummary[] {
   >();
 
   for (const t of tracks) {
-    const key = `${t.album}::${t.artist}`;
+    const key = JSON.stringify([t.album.trim().toLowerCase(), t.artist.trim().toLowerCase()]);
     const entry = map.get(key) ?? {
       name: t.album,
       artist: t.artist,
@@ -557,4 +571,14 @@ export function parseM3UPlaylist(
   }
 
   return { name, matchedTrackIds, unmatchedEntries };
+}
+
+export function getRelatedVideos(current: Track, tracks: Track[]): Track[] {
+  const affinity = (track: Track) =>
+    (current.artist !== 'Unknown Artist' && track.artist === current.artist ? 4 : 0) +
+    (current.genre !== 'Personal Collection' && track.genre === current.genre ? 2 : 0) +
+    Number(track.liked);
+  return tracks.filter((track) => track.id !== current.id && track.format === 'MP4')
+    .sort((a, b) => affinity(b) - affinity(a) || b.playCount - a.playCount || b.addedAt - a.addedAt)
+    .slice(0, 12);
 }

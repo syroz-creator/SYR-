@@ -12,8 +12,11 @@ import type { RepeatMode, Track } from '../types/music';
 import { buildShuffledOrder } from '../utils/musicMath';
 import { useLibrary } from './LibraryContext';
 
+type PlaybackSource = { id: string; label: string };
+
 interface PlayerContextValue {
   currentTrack: Track | null;
+  hasPlaybackSession: boolean;
   queue: Track[];
   queueIndex: number;
   isPlaying: boolean;
@@ -26,12 +29,15 @@ interface PlayerContextValue {
   isFullScreenOpen: boolean;
   isQueueOpen: boolean;
   audioError: string | null;
-  playTrack: (track: Track, collection?: Track[]) => Promise<void>;
-  playCollection: (collection: Track[], startIndex?: number, forceShuffle?: boolean) => Promise<void>;
+  playbackSource: PlaybackSource | null;
+  playTrack: (track: Track, collection?: Track[], source?: PlaybackSource) => Promise<void>;
+  playCollection: (collection: Track[], startIndex?: number, forceShuffle?: boolean, source?: PlaybackSource) => Promise<void>;
   togglePlayPause: () => Promise<void>;
   nextTrack: (fromCrossfade?: boolean) => Promise<void>;
   prevTrack: () => Promise<void>;
   seek: (seconds: number) => void;
+  outputDevice: string;
+  setOutputDevice: (deviceId: string) => Promise<void>;
   setVolume: (vol: number) => void;
   toggleMute: () => void;
   toggleShuffle: () => void;
@@ -47,11 +53,42 @@ interface PlayerContextValue {
   clearAudioError: () => void;
 }
 
+const PLAYBACK_SESSION_KEY = 'syro.playbackSession';
+
+interface PlaybackSession {
+  queueIds: string[];
+  queueIndex: number;
+  position: number;
+  originalQueueIds?: string[];
+  shuffle?: boolean;
+  repeatMode?: RepeatMode;
+}
+
+function readPlaybackSession(): PlaybackSession | null {
+  try {
+    const session = JSON.parse(localStorage.getItem(PLAYBACK_SESSION_KEY) ?? 'null');
+    if (
+      session &&
+      Array.isArray(session.queueIds) &&
+      session.queueIds.every((id: unknown) => typeof id === 'string') &&
+      Number.isInteger(session.queueIndex) &&
+      session.queueIndex >= 0 &&
+      session.queueIndex < session.queueIds.length &&
+      Number.isFinite(session.position) &&
+      session.position >= 0
+    ) return session;
+  } catch {
+    // Playback works when local storage is unavailable.
+  }
+  return null;
+}
+
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
     tracks,
+    isLoading,
     settings,
     getTrackAudioBlob,
     recordPlaybackStart,
@@ -60,6 +97,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     updateSettings,
   } = useLibrary();
 
+  const [hasPlaybackSession, setHasPlaybackSession] = useState(false);
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [originalQueueIds, setOriginalQueueIds] = useState<string[]>([]);
   const [queueIndex, setQueueIndex] = useState<number>(-1);
@@ -91,37 +129,95 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   stateRef.current = { queueIds, queueIndex, repeatMode, currentTrack, isPlaying };
 
   const engineRef = useRef<AudioEngine | null>(null);
+  const loadedTrackId = useRef<string | null>(null);
+  const loadRequest = useRef(0);
+  const initialized = useRef(false);
   const nextTrackRef = useRef<(fromCrossfade?: boolean) => Promise<void>>(async () => {});
   const prevTrackRef = useRef<() => Promise<void>>(async () => {});
 
-  // Initialize queue with first available track on boot (paused) if empty
   useEffect(() => {
-    if (queueIds.length === 0 && tracks.length > 0) {
-      const ids = tracks.map((t) => t.id);
-      setQueueIds(ids);
-      setOriginalQueueIds(ids);
-      setQueueIndex(0);
-      setDuration(tracks[0].duration);
+    if (initialized.current || isLoading || tracks.length === 0) return;
+    initialized.current = true;
+
+    const saved = readPlaybackSession();
+    if (saved) {
+      const selectedId = saved.queueIds[saved.queueIndex];
+      const selectedTrack = trackMap.get(selectedId);
+      if (selectedTrack) {
+        const ids = saved.queueIds.filter((id) => trackMap.has(id));
+        const index = saved.queueIds.slice(0, saved.queueIndex).filter((id) => trackMap.has(id)).length;
+        setQueueIds(ids);
+        const originalIds = Array.isArray(saved.originalQueueIds)
+          ? saved.originalQueueIds.filter((id) => trackMap.has(id))
+          : ids;
+        setOriginalQueueIds(originalIds.length ? originalIds : ids);
+        setShuffle(saved.shuffle === true);
+        if (saved.repeatMode === 'one' || saved.repeatMode === 'all') setRepeatMode(saved.repeatMode);
+        setQueueIndex(index);
+        setDuration(selectedTrack.duration);
+        setCurrentTime(selectedTrack.duration > 0 ? Math.min(saved.position, selectedTrack.duration) : saved.position);
+        setHasPlaybackSession(true);
+        return;
+      }
     }
-  }, [tracks, queueIds.length]);
+
+    const ids = tracks.map((track) => track.id);
+    setQueueIds(ids);
+    setOriginalQueueIds(ids);
+    setQueueIndex(0);
+    setDuration(tracks[0].duration);
+  }, [isLoading, tracks, trackMap]);
+
+  const playbackSession = useRef<PlaybackSession | null>(null);
+  playbackSession.current = hasPlaybackSession && currentTrack
+    ? { queueIds, queueIndex, position: currentTime, originalQueueIds, shuffle, repeatMode }
+    : null;
+
+  const savePlaybackSession = useCallback(() => {
+    if (!playbackSession.current) return;
+    try {
+      localStorage.setItem(PLAYBACK_SESSION_KEY, JSON.stringify(playbackSession.current));
+    } catch {
+      // Keep the current session usable if storage is full or unavailable.
+    }
+  }, []);
+
+  const positionInterval = Math.floor(currentTime / 5);
+  useEffect(() => {
+    savePlaybackSession();
+  }, [hasPlaybackSession, queueIds, queueIndex, positionInterval, isPlaying, originalQueueIds, shuffle, repeatMode, savePlaybackSession]);
+
+  useEffect(() => {
+    window.addEventListener('pagehide', savePlaybackSession);
+    return () => window.removeEventListener('pagehide', savePlaybackSession);
+  }, [savePlaybackSession]);
 
   const startIndexInEngine = useCallback(
-    async (targetId: string, useCrossfade = false) => {
+    async (targetId: string, useCrossfade = false, position = 0) => {
       const tr = trackMap.get(targetId);
-      if (!tr || !engineRef.current) return;
+      const engine = engineRef.current;
+      if (!tr || !engine) return;
+      const request = ++loadRequest.current;
+      loadedTrackId.current = null;
       setAudioError(null);
+      setDuration(tr.duration);
+      setCurrentTime(position);
+      engine.preparePlayback();
 
       try {
         const blob = await getTrackAudioBlob(tr.audioBlobId);
+        if (request !== loadRequest.current || engineRef.current !== engine) return;
         if (!blob) {
           setAudioError(`Audio file missing from local storage for "${tr.title}".`);
           return;
         }
-        setDuration(tr.duration);
-        setCurrentTime(0);
-        await engineRef.current.loadAndPlayBlob(blob, useCrossfade);
+        await engine.loadAndPlayBlob(blob, useCrossfade, position);
+        if (request !== loadRequest.current || engineRef.current !== engine) return;
+        loadedTrackId.current = tr.id;
+        setHasPlaybackSession(true);
         void recordPlaybackStart(tr.id);
       } catch (err) {
+        if (request !== loadRequest.current) return;
         const message = err instanceof Error ? err.message : 'Playback blocked by browser.';
         setAudioError(message);
       }
@@ -153,6 +249,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await startIndexInEngine(ids[0], fromCrossfade);
       } else {
         engineRef.current?.pause();
+        engineRef.current?.seek(0);
         setIsPlaying(false);
         setCurrentTime(0);
       }
@@ -164,8 +261,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const { queueIds: ids, queueIndex: idx } = stateRef.current;
     if (ids.length === 0) return;
 
-    if (currentTime > 3 && engineRef.current) {
-      engineRef.current.seek(0);
+    if (currentTime > 3) {
+      engineRef.current?.seek(0);
       setCurrentTime(0);
       return;
     }
@@ -261,8 +358,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   });
 
+  const [playbackSource, setPlaybackSource] = useState<PlaybackSource | null>(null);
+
   const playTrack = useCallback(
-    async (track: Track, collection?: Track[]) => {
+    async (track: Track, collection?: Track[], source?: PlaybackSource) => {
+      setPlaybackSource(source ?? null);
       const sourceList = collection && collection.length > 0 ? collection : tracks;
       const baseIds = sourceList.some((t) => t.id === track.id)
         ? sourceList.map((t) => t.id)
@@ -279,8 +379,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const playCollection = useCallback(
-    async (collection: Track[], startIndex = 0, forceShuffle?: boolean) => {
+    async (collection: Track[], startIndex = 0, forceShuffle?: boolean, source?: PlaybackSource) => {
       if (collection.length === 0) return;
+      setPlaybackSource(source ?? null);
       const baseIds = collection.map((t) => t.id);
       setOriginalQueueIds(baseIds);
 
@@ -312,24 +413,27 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (isPlaying) {
       engineRef.current?.pause();
       setIsPlaying(false);
+    } else if (loadedTrackId.current !== currentTrack.id) {
+      await startIndexInEngine(currentTrack.id, false, currentTime);
     } else {
-      // If active deck has no src yet (first load from boot), load blob
-      if (currentTime === 0 && engineRef.current) {
-        const blob = await getTrackAudioBlob(currentTrack.audioBlobId);
-        if (blob) {
-          await engineRef.current.loadAndPlayBlob(blob, false);
-          void recordPlaybackStart(currentTrack.id);
-          return;
-        }
+      try {
+        await engineRef.current?.play();
+      } catch (error) {
+        setAudioError(error instanceof Error ? error.message : 'Playback blocked by browser.');
       }
-      await engineRef.current?.play();
-      setIsPlaying(true);
     }
-  }, [currentTrack, tracks, isPlaying, currentTime, getTrackAudioBlob, playTrack, recordPlaybackStart]);
+  }, [currentTrack, tracks, isPlaying, currentTime, playTrack, startIndexInEngine]);
 
   const seek = useCallback((seconds: number) => {
     engineRef.current?.seek(seconds);
     setCurrentTime(seconds);
+  }, []);
+
+  const [outputDevice, setSelectedOutput] = useState('');
+  const setOutputDevice = useCallback(async (deviceId: string) => {
+    if (!engineRef.current) throw new Error('Playback is still loading.');
+    await engineRef.current.setOutputDevice(deviceId);
+    setSelectedOutput(deviceId);
   }, []);
 
   const setVolume = useCallback(
@@ -414,7 +518,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Global keyboard shortcuts (Space, Left/Right seek, N/P next/prev, M mute, S shuffle, R repeat, L like, F fullscreen)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest('[data-player-shortcuts=off]')) return;
       if (
         target &&
         (target.tagName === 'INPUT' ||
@@ -425,7 +531,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
-      if (e.code === 'Space') {
+      if (e.code === 'Space' && !target?.closest('button, a, [role=button]')) {
         e.preventDefault();
         void togglePlayPause();
       } else if (e.code === 'ArrowRight') {
@@ -448,7 +554,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         void toggleLikeTrack(currentTrack.id);
       } else if (e.key.toLowerCase() === 'f') {
         setFullScreenOpen((prev) => !prev);
-      } else if (e.key === 'Escape') {
+      } else if (e.key === 'Escape' && !document.fullscreenElement) {
         setFullScreenOpen(false);
         setIsQueueOpen(false);
       }
@@ -477,6 +583,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     <PlayerContext.Provider
       value={{
         currentTrack,
+        hasPlaybackSession,
         queue,
         queueIndex,
         isPlaying,
@@ -489,6 +596,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isFullScreenOpen,
         isQueueOpen,
         audioError,
+        playbackSource,
         playTrack,
         playCollection,
         togglePlayPause,
@@ -496,6 +604,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         prevTrack,
         seek,
         setVolume,
+        outputDevice,
+        setOutputDevice,
         toggleMute,
         toggleShuffle,
         cycleRepeatMode,

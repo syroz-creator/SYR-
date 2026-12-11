@@ -5,9 +5,10 @@ import { usePlayer } from '../context/PlayerContext';
 import { searchLibrary } from '../utils/musicMath';
 import type { AppView, SearchFilter, Track } from '../types/music';
 import { CoverArt } from './CoverArt';
-import { TrackRow } from './TrackRow';
+import { TrackListHeader, TrackRow } from './TrackRow';
 
 interface SearchViewProps {
+  initialQuery?: string;
   onNavigate: (view: AppView) => void;
   onEditTrack: (track: Track) => void;
 }
@@ -15,16 +16,18 @@ interface SearchViewProps {
 const FILTER_TABS: { id: SearchFilter; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'songs', label: 'Songs' },
+  { id: 'videos', label: 'Music videos' },
   { id: 'artists', label: 'Artists' },
   { id: 'albums', label: 'Albums' },
   { id: 'playlists', label: 'Playlists' },
   { id: 'genres', label: 'Genres' },
 ];
 
-export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack }) => {
+export const SearchView: React.FC<SearchViewProps> = ({ initialQuery = '', onNavigate, onEditTrack }) => {
   const {
     tracks,
     playlists,
+    playlistCovers,
     recentSearches,
     artistPortraits,
     addRecentSearch,
@@ -36,7 +39,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
   const { currentTrack, isPlaying, playTrack, playCollection, addToQueue, playNextInQueue } =
     usePlayer();
 
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [filter, setFilter] = useState<SearchFilter>('all');
 
   const results = useMemo(() => searchLibrary(query, tracks, playlists), [query, tracks, playlists]);
@@ -63,12 +66,12 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
   };
 
   const hasQuery = query.trim().length > 0;
-  const totalMatches =
-    results.songs.length +
-    results.artists.length +
-    results.albums.length +
-    results.playlists.length +
-    results.genres.length;
+  const videos = results.songs.filter((track) => track.format === 'MP4');
+  const songs = results.songs.filter((track) => track.format !== 'MP4');
+  const resultCounts = { ...results, songs, videos };
+  const totalMatches = filter === 'all'
+    ? results.songs.length + results.artists.length + results.albums.length + results.playlists.length + results.genres.length
+    : resultCounts[filter].length;
 
   return (
     <div className="px-5 md:px-8 pt-6 pb-12 space-y-6">
@@ -105,7 +108,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
         {/* Instant suggestions */}
         {hasQuery && suggestions.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 mt-3">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Suggestions:</span>
+            <span className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">Suggestions:</span>
             {suggestions.map((s) => (
               <button
                 key={s}
@@ -179,7 +182,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
                     key={item}
                     type="button"
                     onClick={() => setQuery(item)}
-                    className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#13161D] border border-black/[0.07] dark:border-white/[0.07] text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-[var(--accent)] transition-colors"
+                    className="px-3.5 py-2 rounded-xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.07] dark:border-white/[0.07] text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-[var(--accent)] transition-colors"
                   >
                     {item}
                   </button>
@@ -202,12 +205,12 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
                     setFilter('songs');
                     void addRecentSearch(g.name);
                   }}
-                  className="p-4 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] hover:border-[var(--accent)] text-left transition-colors"
+                  className="p-4 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] hover:border-[var(--accent)] text-left transition-colors"
                 >
                   <div className="text-base font-bold text-zinc-900 dark:text-white truncate">
                     {g.name}
                   </div>
-                  <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] mt-1">
                     {g.count} {g.count === 1 ? 'track' : 'tracks'}
                   </div>
                 </button>
@@ -221,18 +224,19 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
       {(hasQuery || filter !== 'all') && (
         <div className="space-y-8">
           {totalMatches === 0 && (
-            <div className="py-12 text-center text-sm text-zinc-500 dark:text-zinc-400">
+            <div className="py-12 text-center text-sm text-zinc-500 dark:text-[var(--syro-secondary)]">
               No matches found for &ldquo;{query}&rdquo; in your imported library.
             </div>
           )}
 
-          {(filter === 'all' || filter === 'songs') && results.songs.length > 0 && (
-            <section>
-              <h2 className="text-base font-semibold text-zinc-900 dark:text-white mb-3">
-                Songs ({results.songs.length})
-              </h2>
-              <div className="rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] p-2">
-                {results.songs.map((tr, i, arr) => (
+          {([{ type: 'songs', label: 'Songs', items: songs }, { type: 'videos', label: 'Music videos', items: videos }] as const)
+            .filter(({ type, items }) => items.length && (filter === 'all' || filter === type))
+            .map(({ type, label, items }) => (
+            <section key={type}>
+              <h2 className="mb-3 text-lg font-semibold">{label} ({items.length})</h2>
+              <div className="syro-track-list">
+                <TrackListHeader />
+                {items.map((tr, i, arr) => (
                   <TrackRow
                     key={tr.id}
                     track={tr}
@@ -258,7 +262,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
                 ))}
               </div>
             </section>
-          )}
+          ))}
 
           {(filter === 'all' || filter === 'artists') && results.artists.length > 0 && (
             <section>
@@ -271,10 +275,10 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
                     key={art.name}
                     type="button"
                     onClick={() => onNavigate({ name: 'artist', artistName: art.name })}
-                    className="p-3.5 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[#191D26] text-left transition-colors"
+                    className="p-3.5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[var(--syro-highlight)] text-left transition-colors"
                   >
                     <CoverArt
-                      src={artistPortraits[art.name] ?? art.coverDataUrl}
+                      src={artistPortraits[art.name]}
                       alt={art.name}
                       accentColor={art.dominantColor}
                       className="w-full aspect-square mb-3"
@@ -283,7 +287,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
                     <div className="text-sm font-semibold text-zinc-900 dark:text-white truncate">
                       {art.name}
                     </div>
-                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] mt-0.5">
                       {art.trackCount} {art.trackCount === 1 ? 'track' : 'tracks'}
                     </div>
                   </button>
@@ -305,7 +309,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
                     onClick={() =>
                       onNavigate({ name: 'album', albumName: alb.name, artistName: alb.artist })
                     }
-                    className="p-3.5 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[#191D26] text-left transition-colors"
+                    className="p-3.5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[var(--syro-highlight)] text-left transition-colors"
                   >
                     <CoverArt
                       src={alb.coverDataUrl}
@@ -317,7 +321,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
                     <div className="text-sm font-semibold text-zinc-900 dark:text-white truncate">
                       {alb.name}
                     </div>
-                    <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                    <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] truncate mt-0.5">
                       {alb.artist}
                     </div>
                   </button>
@@ -337,14 +341,14 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
                     key={pl.id}
                     type="button"
                     onClick={() => onNavigate({ name: 'playlist', playlistId: pl.id })}
-                    className="p-3.5 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[#191D26] text-left flex items-center gap-3"
+                    className="p-3.5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[var(--syro-highlight)] text-left flex items-center gap-3"
                   >
-                    <CoverArt src={pl.coverDataUrl} alt={pl.name} className="w-14 h-14" />
+                    <CoverArt src={playlistCovers.get(pl.id)} alt={pl.name} className="w-14 h-14" />
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-zinc-900 dark:text-white truncate">
                         {pl.name}
                       </div>
-                      <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                      <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
                         {pl.trackIds.length} songs
                       </div>
                     </div>
@@ -365,13 +369,13 @@ export const SearchView: React.FC<SearchViewProps> = ({ onNavigate, onEditTrack 
                     key={g.name}
                     type="button"
                     onClick={() => void playCollection(g.tracks, 0)}
-                    className="p-4 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] hover:border-[var(--accent)] text-left flex items-center justify-between gap-3"
+                    className="p-4 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] hover:border-[var(--accent)] text-left flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-zinc-900 dark:text-white truncate">
                         {g.name}
                       </div>
-                      <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                      <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
                         {g.count} {g.count === 1 ? 'track' : 'tracks'}
                       </div>
                     </div>

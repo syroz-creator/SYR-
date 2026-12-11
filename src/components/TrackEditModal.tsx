@@ -22,6 +22,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ track, onClose }
     track?.trackNumber ? String(track.trackNumber) : '',
   );
   const [coverDataUrl, setCoverDataUrl] = useState<string | null>(track?.coverDataUrl ?? null);
+  const [creditsText, setCreditsText] = useState(track?.creditsText ?? '');
   const [lyricsText, setLyricsText] = useState(track?.lyricsText ?? '');
   const [saving, setSaving] = useState(false);
 
@@ -63,9 +64,10 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ track, onClose }
         genre: genre.trim() || 'Personal Collection',
         year: year ? Number.parseInt(year, 10) || null : null,
         trackNumber: trackNumber ? Number.parseInt(trackNumber, 10) || null : null,
-        coverDataUrl,
+        ...(coverDataUrl !== track.coverDataUrl ? { coverDataUrl, customArtwork: true } : {}),
         dominantColor,
         lyricsText,
+        creditsText: creditsText.trim(),
       });
       onClose();
     } finally {
@@ -85,7 +87,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ track, onClose }
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white dark:bg-[#13161D] border border-black/10 dark:border-white/10 shadow-2xl p-6 space-y-5">
+      <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white dark:bg-[var(--syro-panel)] border border-black/10 dark:border-white/10 shadow-2xl p-6 space-y-5">
         <div className="flex items-center justify-between gap-4">
           <h2
             id="edit-track-modal-title"
@@ -133,7 +135,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ track, onClose }
 
             <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+                <label className="block text-xs font-medium text-zinc-500 dark:text-[var(--syro-secondary)] mb-1">
                   Song Title
                 </label>
                 <input
@@ -146,7 +148,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ track, onClose }
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+                <label className="block text-xs font-medium text-zinc-500 dark:text-[var(--syro-secondary)] mb-1">
                   Artist
                 </label>
                 <input
@@ -158,7 +160,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ track, onClose }
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+                <label className="block text-xs font-medium text-zinc-500 dark:text-[var(--syro-secondary)] mb-1">
                   Album
                 </label>
                 <input
@@ -170,7 +172,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ track, onClose }
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+                <label className="block text-xs font-medium text-zinc-500 dark:text-[var(--syro-secondary)] mb-1">
                   Genre
                 </label>
                 <input
@@ -183,7 +185,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ track, onClose }
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+                  <label className="block text-xs font-medium text-zinc-500 dark:text-[var(--syro-secondary)] mb-1">
                     Year
                   </label>
                   <input
@@ -195,7 +197,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ track, onClose }
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+                  <label className="block text-xs font-medium text-zinc-500 dark:text-[var(--syro-secondary)] mb-1">
                     Track #
                   </label>
                   <input
@@ -210,10 +212,21 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ track, onClose }
             </div>
           </div>
 
+          <label className="block space-y-2 text-sm font-semibold">
+            <span>Credits</span>
+            <textarea
+              rows={3}
+              value={creditsText}
+              onChange={(e) => setCreditsText(e.target.value)}
+              placeholder="Name and role, one credit per line"
+              className="block w-full rounded-xl border border-black/10 bg-transparent p-3 text-sm font-normal dark:border-white/15"
+            />
+          </label>
+
           {/* Lyrics Editor + LRC Import */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <label className="text-xs font-medium text-zinc-500 dark:text-[var(--syro-secondary)]">
                 Lyrics (plain text or timestamped LRC format)
               </label>
               <button

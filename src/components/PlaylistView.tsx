@@ -1,15 +1,15 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
   Camera,
-  Download,
+  Check,
+  Ellipsis,
+  Pause,
   Pencil,
   Play,
   Plus,
   Search,
   Shuffle,
-  Trash2,
+
   X,
 } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
@@ -23,12 +23,19 @@ import {
   getRecentlyPlayedTracks,
 } from '../utils/musicMath';
 import type { AppView, Track } from '../types/music';
-import { CoverArt } from './CoverArt';
-import { TrackRow } from './TrackRow';
+import { artworkPalette, CoverArt, MixArtwork } from './CoverArt';
+import { PlaylistCoverEditor } from './PlaylistCoverEditor';
+import { extractDominantColor } from '../utils/synthAudio';
+import { PlaybackMenu } from './PlaybackMenu';
+import { TrackListHeader, TrackRow } from './TrackRow';
+
+const playlistCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 interface PlaylistViewProps {
   mode: 'custom' | 'smart';
   playlistId?: string;
+  owner?: string;
+  onShowNowPlaying?: () => void;
   smartId?: 'liked' | 'recent' | 'most-played' | `mix-${string}`;
   onNavigate: (view: AppView) => void;
   onEditTrack: (track: Track) => void;
@@ -37,6 +44,8 @@ interface PlaylistViewProps {
 export const PlaylistView: React.FC<PlaylistViewProps> = ({
   mode,
   playlistId,
+  owner,
+  onShowNowPlaying,
   smartId,
   onNavigate,
   onEditTrack,
@@ -44,6 +53,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
   const {
     tracks,
     playlists,
+    playlistCovers,
     toggleLikeTrack,
     updatePlaylist,
     deletePlaylist,
@@ -52,18 +62,23 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
     reorderPlaylistTracks,
     deleteTrack,
   } = useLibrary();
-  const { currentTrack, isPlaying, playTrack, playCollection, addToQueue, playNextInQueue } =
+  const { currentTrack, isPlaying, playTrack, playCollection, addToQueue, playNextInQueue, shuffle, toggleShuffle, togglePlayPause, playbackSource } =
     usePlayer();
 
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sort, setSort] = useState('custom');
   const [searchFilter, setSearchFilter] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const [editError, setEditError] = useState(false);
   const [showAddSongs, setShowAddSongs] = useState(false);
   const [addSongQuery, setAddSongQuery] = useState('');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [deleteError, setDeleteError] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const coverInputRef = useRef<HTMLInputElement>(null);
+  const [editingCover, setEditingCover] = useState(false);
+  const [coverColor, setCoverColor] = useState<{ url: string; color: string }>();
 
   const trackMap = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
   const customPlaylist = useMemo(
@@ -103,8 +118,8 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
         tracks: list,
       };
     }
-    const mixes = buildPersonalizedMixes(tracks);
-    const mix = mixes.find((m) => m.id === smartId) ?? mixes[0];
+    const mixes = buildPersonalizedMixes(tracks, playlists);
+    const mix = mixes.find((m) => m.id === smartId);
     if (!mix) return null;
     const list = mix.trackIds.map((id) => trackMap.get(id)).filter((t): t is Track => Boolean(t));
     return {
@@ -112,9 +127,65 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
       description: mix.subtitle,
       coverDataUrl: mix.coverDataUrl,
       accent: mix.accent,
+      mixId: mix.id,
       tracks: list,
     };
-  }, [mode, smartId, tracks, trackMap]);
+  }, [mode, smartId, tracks, trackMap, playlists]);
+
+  const playlistEntries = (customPlaylist?.trackIds ?? []).flatMap((id, index) => {
+    const track = trackMap.get(id);
+    return track ? [{ track, index }] : [];
+  });
+  const playlistTracks = customPlaylist
+    ? playlistEntries.map(({ track }) => track)
+    : smartMeta?.tracks ?? [];
+
+  const matchingTracks = searchFilter.trim()
+    ? playlistTracks.filter(
+        (t) =>
+          t.title.toLowerCase().includes(searchFilter.toLowerCase()) ||
+          t.artist.toLowerCase().includes(searchFilter.toLowerCase()) ||
+          t.album.toLowerCase().includes(searchFilter.toLowerCase()),
+      )
+    : playlistTracks;
+
+  const filteredTracks = sort === 'custom' ? matchingTracks : [...matchingTracks].sort((a, b) => {
+    if (sort === 'date') return b.addedAt - a.addedAt;
+    if (sort === 'duration') return a.duration - b.duration;
+    const field = sort === 'artist' ? 'artist' : sort === 'album' ? 'album' : 'title';
+    return playlistCollator.compare(a[field], b[field]);
+  });
+
+  const playlistTrackIds = new Set(playlistTracks.map((track) => track.id));
+  const playlistArtists = new Set(playlistTracks.map((track) => track.artist));
+  const playlistGenres = new Set(playlistTracks.map((track) => track.genre));
+  const recommendations = customPlaylist && playlistTracks.length > 0
+    ? tracks.filter((track) => !playlistTrackIds.has(track.id) && (
+        (track.artist !== 'Unknown Artist' && playlistArtists.has(track.artist)) ||
+        (track.genre !== 'Personal Collection' && playlistGenres.has(track.genre))
+      )).sort((a, b) => Number(playlistArtists.has(b.artist)) - Number(playlistArtists.has(a.artist))
+        || Number(b.liked) - Number(a.liked) || b.playCount - a.playCount).slice(0, 5)
+    : [];
+
+  const totalDuration = playlistTracks.reduce((sum, t) => sum + t.duration, 0);
+  const title = customPlaylist?.name ?? smartMeta?.title ?? 'Smart Playlist';
+  const sourceId = 'playlist:' + (playlistId ?? smartId);
+  const playingHere = playbackSource?.id === sourceId && !!currentTrack;
+  const description = customPlaylist?.description ?? smartMeta?.description ?? '';
+  const coverTrack = playlistTracks.find((track) => track.coverDataUrl);
+  const coverUrl = customPlaylist?.coverDataUrl ?? smartMeta?.coverDataUrl ?? coverTrack?.coverDataUrl ?? null;
+  const [generatedColor] = artworkPalette(title + ' cover');
+  const fallbackColor = coverTrack?.dominantColor ?? generatedColor;
+  const accentColor = coverColor && coverColor.url === coverUrl ? coverColor.color : fallbackColor;
+
+  useEffect(() => {
+    if (!coverUrl) return;
+    let active = true;
+    void extractDominantColor(coverUrl, fallbackColor).then((color) => {
+      if (active) setCoverColor({ url: coverUrl, color });
+    });
+    return () => { active = false; };
+  }, [coverUrl, fallbackColor]);
 
   if (mode === 'custom' && !customPlaylist) {
     return (
@@ -131,61 +202,26 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
     );
   }
 
-  const playlistTracks: Track[] =
-    mode === 'custom' && customPlaylist
-      ? customPlaylist.trackIds
-          .map((id) => trackMap.get(id))
-          .filter((t): t is Track => Boolean(t))
-      : smartMeta?.tracks ?? [];
-
-  const filteredTracks = searchFilter.trim()
-    ? playlistTracks.filter(
-        (t) =>
-          t.title.toLowerCase().includes(searchFilter.toLowerCase()) ||
-          t.artist.toLowerCase().includes(searchFilter.toLowerCase()) ||
-          t.album.toLowerCase().includes(searchFilter.toLowerCase()),
-      )
-    : playlistTracks;
-
-  const totalDuration = playlistTracks.reduce((sum, t) => sum + t.duration, 0);
-  const title = mode === 'custom' ? customPlaylist!.name : smartMeta?.title ?? 'Smart Playlist';
-  const description = mode === 'custom' ? customPlaylist!.description : smartMeta?.description ?? '';
-  const coverUrl =
-    mode === 'custom'
-      ? customPlaylist!.coverDataUrl ?? playlistTracks[0]?.coverDataUrl ?? null
-      : smartMeta?.coverDataUrl ?? null;
-  const accentColor =
-    mode === 'custom'
-      ? playlistTracks[0]?.dominantColor ?? '#1ED760'
-      : smartMeta?.accent ?? '#1ED760';
-
   const handleStartEdit = () => {
     if (!customPlaylist) return;
     setEditName(customPlaylist.name);
     setEditDesc(customPlaylist.description);
+    setEditError(false);
     setIsEditing(true);
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customPlaylist || !editName.trim()) return;
-    await updatePlaylist(customPlaylist.id, {
-      name: editName.trim(),
-      description: editDesc.trim(),
-    });
-    setIsEditing(false);
-  };
-
-  const handleCoverUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !customPlaylist) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        void updatePlaylist(customPlaylist.id, { coverDataUrl: reader.result });
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      await updatePlaylist(customPlaylist.id, {
+        name: editName.trim(),
+        description: editDesc.trim(),
+      });
+      setIsEditing(false);
+    } catch {
+      setEditError(true);
+    }
   };
 
   const handleExportM3U = () => {
@@ -211,55 +247,60 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
   });
 
   return (
-    <div className="relative pb-12">
+    <div className="syro-playlist relative pb-12">
+      {editingCover && customPlaylist && (
+        <PlaylistCoverEditor
+          customCover={customPlaylist.coverDataUrl}
+          onSave={(coverDataUrl) => updatePlaylist(customPlaylist.id, { coverDataUrl })}
+          onClose={() => setEditingCover(false)}
+        />
+      )}
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-80 opacity-30"
+        className="syro-collection-backdrop"
         style={{
-          background: `radial-gradient(ellipse 80% 70% at 25% 0%, ${accentColor}, transparent 75%)`,
-        }}
+          '--art-color': accentColor,
+        } as React.CSSProperties}
         aria-hidden="true"
       />
 
-      <div className="relative px-5 md:px-8 pt-6 space-y-6">
+      <div className="relative px-5 md:px-8 pt-7 space-y-5">
         {/* Playlist Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-end gap-6">
+        <div className="syro-collection-hero syro-playlist-hero">
           <div className="relative group shrink-0">
+            {smartMeta && 'mixId' in smartMeta && smartMeta.mixId ? (
+              <MixArtwork id={smartMeta.mixId} title={title} color={smartMeta.accent}
+                covers={[...new Set(playlistTracks.flatMap((track) => track.coverDataUrl ?? []))].slice(0, 3)}
+                className="syro-collection-cover" />
+            ) : (
             <CoverArt
-              src={coverUrl}
+              src={customPlaylist ? playlistCovers.get(customPlaylist.id) : coverUrl}
               alt={`${title} cover`}
               accentColor={accentColor}
-              className="w-40 h-40 md:w-48 md:h-48 shadow-2xl"
-              rounded="rounded-2xl"
+              className="syro-collection-cover shadow-xl"
+              rounded="rounded-lg"
             />
-            {mode === 'custom' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => coverInputRef.current?.click()}
-                  aria-label="Upload custom playlist cover"
-                  className="absolute bottom-2.5 right-2.5 w-9 h-9 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
-                >
-                  <Camera size={16} />
-                </button>
-                <input
-                  ref={coverInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleCoverUpload}
-                  className="hidden"
-                />
-              </>
+            )}
+            {customPlaylist && (
+              <button
+                type="button"
+                onClick={() => setEditingCover(true)}
+                aria-label="Edit playlist cover"
+                className="absolute bottom-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
+              >
+                <Camera size={16} />
+              </button>
             )}
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+            <div className="text-xs font-medium text-zinc-500 dark:text-[var(--syro-secondary)] mb-1">
               {mode === 'custom' ? 'Playlist' : 'Smart Playlist'}
             </div>
 
+            {editError && isEditing && <p role="alert" className="text-sm text-red-600 dark:text-red-400">Could not save playlist details. Try again.</p>}
             {!isEditing ? (
               <>
-                <h1 className="text-3xl md:text-5xl font-bold tracking-tight text-zinc-950 dark:text-white">
+                <h1 className="syro-collection-title font-bold text-zinc-950 dark:text-white">
                   {title}
                 </h1>
                 {description && (
@@ -275,7 +316,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                   aria-label="Playlist name"
-                  className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#13161D] border border-black/15 dark:border-white/15 text-sm font-semibold text-zinc-900 dark:text-white"
+                  className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[var(--syro-panel)] border border-black/15 dark:border-white/15 text-sm font-semibold text-zinc-900 dark:text-white"
                 />
                 <input
                   type="text"
@@ -283,7 +324,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                   onChange={(e) => setEditDesc(e.target.value)}
                   placeholder="Add a description..."
                   aria-label="Playlist description"
-                  className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#13161D] border border-black/15 dark:border-white/15 text-xs text-zinc-900 dark:text-white"
+                  className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[var(--syro-panel)] border border-black/15 dark:border-white/15 text-xs text-zinc-900 dark:text-white"
                 />
                 <div className="flex items-center gap-2">
                   <button
@@ -304,7 +345,8 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
               </form>
             )}
 
-            <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400 mt-3 font-mono-nums">
+            <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-[var(--syro-secondary)] mt-3 font-mono-nums">
+              {customPlaylist && owner && <><strong>{owner}</strong><span aria-hidden="true">·</span></>}
               <span>
                 {playlistTracks.length} {playlistTracks.length === 1 ? 'song' : 'songs'}
               </span>
@@ -312,128 +354,74 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
               <span>{formatDuration(totalDuration)} total</span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 mt-5">
-              <button
-                type="button"
-                onClick={() => void playCollection(playlistTracks, 0, false)}
-                disabled={playlistTracks.length === 0}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-              >
-                <Play size={15} className="fill-current" />
-                <span>Play</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void playCollection(playlistTracks, 0, true)}
-                disabled={playlistTracks.length === 0}
-                className="px-4 py-2.5 rounded-xl text-xs font-medium bg-black/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-white flex items-center gap-2 disabled:opacity-50"
-              >
-                <Shuffle size={15} />
-                <span>Shuffle</span>
-              </button>
-
-              {mode === 'custom' && customPlaylist && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddSongs((v) => !v)}
-                    className="px-3.5 py-2.5 rounded-xl text-xs font-medium bg-black/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-white flex items-center gap-1.5"
-                  >
-                    <Plus size={15} />
-                    <span>Add Songs</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleStartEdit}
-                    aria-label="Edit playlist details"
-                    className="px-3.5 py-2.5 rounded-xl text-xs font-medium bg-black/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-white flex items-center gap-1.5"
-                  >
-                    <Pencil size={14} />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportM3U}
-                    aria-label="Export playlist as M3U8"
-                    className="px-3.5 py-2.5 rounded-xl text-xs font-medium bg-black/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-white flex items-center gap-1.5"
-                  >
-                    <Download size={14} />
-                    <span>Export M3U</span>
-                  </button>
-                  {!confirmDelete ? (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDelete(true)}
-                      aria-label={`Delete playlist ${customPlaylist.name}`}
-                      className="px-3 py-2.5 rounded-xl text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 flex items-center gap-1.5"
-                    >
-                      <Trash2 size={14} />
-                      <span>Delete</span>
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-1.5 bg-red-500/10 px-2.5 py-1.5 rounded-xl">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deletePlaylist(customPlaylist.id);
-                          onNavigate({ name: 'library', tab: 'playlists' });
-                        }}
-                        className="text-xs font-semibold text-red-600 dark:text-red-400"
-                      >
-                        Confirm Delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(false)}
-                        className="text-xs text-zinc-500 px-1"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
           </div>
         </div>
 
-        {/* Search inside playlist */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-full sm:w-72">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
-            />
-            <input
-              type="search"
-              value={searchFilter}
-              onChange={(e) => setSearchFilter(e.target.value)}
-              placeholder="Filter in playlist..."
-              aria-label="Search within playlist"
-              className="w-full h-9 pl-9 pr-8 rounded-xl bg-white dark:bg-[#13161D] border border-black/10 dark:border-white/10 text-xs text-zinc-900 dark:text-white"
-            />
-            {searchFilter && (
-              <button
-                type="button"
-                onClick={() => setSearchFilter('')}
-                aria-label="Clear playlist filter"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-          {mode === 'custom' && !searchFilter && playlistTracks.length > 1 && (
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">
-              Drag rows or use arrows to reorder tracks
-            </span>
+        <div className="syro-playlist-tools" role="group" aria-label="Playlist actions">
+          <button type="button" className="syro-playlist-play" disabled={!playlistTracks.length}
+            aria-label={playingHere && isPlaying ? 'Pause playlist' : 'Play playlist'}
+            title={playingHere && isPlaying ? 'Pause playlist' : 'Play playlist'}
+            onClick={() => void (playingHere ? togglePlayPause() : playCollection(playlistTracks, 0, undefined, { id: sourceId, label: title }))}>
+            {playingHere && isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
+          </button>
+          <button type="button" className="syro-playback-icon" aria-label="Shuffle playback" title="Shuffle playback"
+            aria-pressed={shuffle} onClick={toggleShuffle}><Shuffle size={20} /></button>
+          {playingHere && currentTrack && onShowNowPlaying && (
+            <button type="button" title="Show Now Playing" aria-label="Show Now Playing" onClick={onShowNowPlaying}>
+              <CoverArt src={currentTrack.coverDataUrl} alt="" accentColor={currentTrack.dominantColor}
+                className="h-9 w-9" rounded="rounded-md" />
+            </button>
           )}
+          {playlistTracks.length > 0 && <span className="syro-playback-icon" title="Imported into this library"
+            aria-label="Imported into this library" role="img"><Check size={18} /></span>}
+          {customPlaylist && <>
+            <PlaybackMenu label="Playlist options" icon={<Ellipsis size={22} />} items={[
+              { label: 'Export M3U', onSelect: handleExportM3U },
+              { label: 'Change cover', onSelect: () => setEditingCover(true) },
+              { label: 'Delete playlist', onSelect: () => setConfirmDelete(true) },
+            ]} />
+            <button type="button" className="syro-playlist-text-action" onClick={() => setShowAddSongs((v) => !v)}
+              aria-expanded={showAddSongs}><Plus size={17} /> Add songs</button>
+            <button type="button" className="syro-playlist-text-action" onClick={handleStartEdit}>
+              <Pencil size={15} /> Name &amp; details
+            </button>
+          </>}
+          <div className="syro-playlist-filter">
+            {searchOpen && <input autoFocus type="search" value={searchFilter} aria-label="Search within playlist"
+              placeholder="Find in playlist" onChange={(event) => setSearchFilter(event.target.value)} />}
+            <button type="button" className="syro-playback-icon" aria-label="Search playlist" title="Search playlist"
+              aria-expanded={searchOpen} onClick={() => { setSearchOpen(!searchOpen); setSearchFilter(''); }}>
+              <Search size={19} />
+            </button>
+            <select aria-label="Playlist sort order" value={sort} onChange={(event) => setSort(event.target.value)}>
+              <option value="custom">{customPlaylist ? 'Custom order' : 'Default order'}</option>
+              <option value="title">Title</option>
+              <option value="artist">Artist</option>
+              <option value="album">Album</option>
+              <option value="date">Date added</option>
+              <option value="duration">Duration</option>
+            </select>
+          </div>
         </div>
+        {confirmDelete && customPlaylist && (
+          <div role="group" aria-label="Confirm playlist deletion" className="flex flex-wrap items-center gap-4 text-sm">
+            <span>Delete {customPlaylist.name}?</span>
+            <button type="button" className="font-semibold text-red-500" onClick={async () => {
+              try {
+                await deletePlaylist(customPlaylist.id);
+                onNavigate({ name: 'library', tab: 'playlists' });
+              } catch {
+                setDeleteError(true);
+              }
+            }}>Delete playlist</button>
+            <button type="button" onClick={() => { setConfirmDelete(false); setDeleteError(false); }}>Cancel</button>
+            {deleteError && <p role="alert">Could not delete the playlist. Try again.</p>}
+          </div>
+        )}
 
         {/* Add Songs Drawer */}
         {showAddSongs && mode === 'custom' && customPlaylist && (
-          <div className="rounded-2xl bg-white dark:bg-[#13161D] border border-black/10 dark:border-white/10 p-4 space-y-3">
+          <div className="rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/10 dark:border-white/10 p-4 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">
                 Add songs from your library
@@ -468,10 +456,12 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                   </div>
                   <button
                     type="button"
+                    disabled={playlistTrackIds.has(tr.id)}
+                    aria-label={`${playlistTrackIds.has(tr.id) ? 'Added' : 'Add'} ${tr.title}`}
                     onClick={() => void addTrackToPlaylist(customPlaylist.id, tr.id)}
                     className="px-3 py-1.5 rounded-lg text-xs font-medium bg-black/[0.06] dark:bg-white/[0.08] hover:bg-[var(--accent)] hover:text-black transition-colors shrink-0"
                   >
-                    Add
+                    {playlistTrackIds.has(tr.id) ? 'Added' : 'Add'}
                   </button>
                 </div>
               ))}
@@ -481,81 +471,92 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
 
         {/* Tracklist */}
         {filteredTracks.length === 0 ? (
-          <div className="py-14 text-center text-sm text-zinc-500 dark:text-zinc-400 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06]">
-            {playlistTracks.length === 0
-              ? 'This playlist has no songs yet.'
-              : 'No songs match your filter.'}
+          <div className="py-14 text-center text-sm text-zinc-500 dark:text-[var(--syro-secondary)] syro-track-list">
+            <p>{playlistTracks.length === 0 ? 'This playlist has no songs yet.' : 'No songs match your filter.'}</p>
+            {playlistTracks.length === 0 && customPlaylist && !showAddSongs && (
+              <button type="button" onClick={() => setShowAddSongs(true)}
+                className="mt-3 rounded-full border border-current px-4 py-2 font-semibold hover:text-[var(--accent)]">
+                Add songs from your library
+              </button>
+            )}
           </div>
         ) : (
-          <div className="rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] p-2 space-y-0.5">
+          <div className="syro-track-list">
+            <TrackListHeader showDate />
             {filteredTracks.map((tr, i) => {
-              const canReorder = mode === 'custom' && customPlaylist && !searchFilter;
+              const canReorder = customPlaylist && !searchFilter.trim() && sort === 'custom';
+              const position = playlistEntries[i]?.index ?? i;
               return (
-                <div key={`${tr.id}-${i}`} className="flex items-center gap-1">
-                  <div className="flex-1 min-w-0">
-                    <TrackRow
-                      track={tr}
-                      index={i}
-                      isActive={currentTrack?.id === tr.id}
-                      isPlaying={isPlaying}
-                      playlists={playlists}
-                      draggable={Boolean(canReorder)}
-                      onDragStart={() => setDragIdx(i)}
-                      onDragOver={(e) => {
-                        if (canReorder) e.preventDefault();
-                      }}
-                      onDrop={() => {
-                        if (canReorder && dragIdx !== null && dragIdx !== i && customPlaylist) {
-                          void reorderPlaylistTracks(customPlaylist.id, dragIdx, i);
-                        }
-                        setDragIdx(null);
-                      }}
-                      onPlay={() => void playTrack(tr, filteredTracks)}
-                      onToggleLike={() => void toggleLikeTrack(tr.id)}
-                      onArtistClick={(artist) =>
-                        onNavigate({ name: 'artist', artistName: artist })
-                      }
-                      onAlbumClick={(album, artist) =>
-                        onNavigate({ name: 'album', albumName: album, artistName: artist })
-                      }
-                      onAddToQueue={() => addToQueue(tr)}
-                      onPlayNext={() => playNextInQueue(tr)}
-                      onAddToPlaylist={(plId) => void addTrackToPlaylist(plId, tr.id)}
-                      onEditMetadata={() => onEditTrack(tr)}
-                      onRemoveFromPlaylist={
-                        mode === 'custom' && customPlaylist && !searchFilter
-                          ? () => void removeTrackFromPlaylist(customPlaylist.id, i)
-                          : undefined
-                      }
-                      onDeleteTrack={() => void deleteTrack(tr.id)}
-                    />
-                  </div>
-                  {canReorder && customPlaylist && (
-                    <div className="hidden sm:flex items-center gap-0.5 pr-1">
-                      <button
-                        type="button"
-                        disabled={i === 0}
-                        onClick={() => void reorderPlaylistTracks(customPlaylist.id, i, i - 1)}
-                        aria-label={`Move ${tr.title} up`}
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-white disabled:opacity-25"
-                      >
-                        <ArrowUp size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={i === filteredTracks.length - 1}
-                        onClick={() => void reorderPlaylistTracks(customPlaylist.id, i, i + 1)}
-                        aria-label={`Move ${tr.title} down`}
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-white disabled:opacity-25"
-                      >
-                        <ArrowDown size={13} />
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <TrackRow
+                  key={`${tr.id}-${i}`}
+                  track={tr}
+                  showDate
+                  index={i}
+                  isActive={currentTrack?.id === tr.id}
+                  isPlaying={isPlaying}
+                  playlists={playlists}
+                  draggable={Boolean(canReorder)}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData('text/plain', tr.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                    setDragIdx(position);
+                  }}
+                  onDragEnd={() => setDragIdx(null)}
+                  onMoveUp={canReorder && i > 0 ? () => void reorderPlaylistTracks(customPlaylist.id, position, playlistEntries[i - 1].index) : undefined}
+                  onMoveDown={canReorder && i < filteredTracks.length - 1 ? () => void reorderPlaylistTracks(customPlaylist.id, position, playlistEntries[i + 1].index) : undefined}
+                  onDragOver={(e) => {
+                    if (canReorder && dragIdx !== null) e.preventDefault();
+                  }}
+                  onDrop={() => {
+                    if (canReorder && dragIdx !== null && dragIdx !== position && customPlaylist) {
+                      void reorderPlaylistTracks(customPlaylist.id, dragIdx, position);
+                    }
+                    setDragIdx(null);
+                  }}
+                  onPlay={() => void (playingHere && currentTrack.id === tr.id
+                    ? togglePlayPause() : playTrack(tr, filteredTracks, { id: sourceId, label: title }))}
+                  onToggleLike={() => void toggleLikeTrack(tr.id)}
+                  onArtistClick={(artist) =>
+                    onNavigate({ name: 'artist', artistName: artist })
+                  }
+                  onAlbumClick={(album, artist) =>
+                    onNavigate({ name: 'album', albumName: album, artistName: artist })
+                  }
+                  onAddToQueue={() => addToQueue(tr)}
+                  onPlayNext={() => playNextInQueue(tr)}
+                  onAddToPlaylist={(plId) => void addTrackToPlaylist(plId, tr.id)}
+                  onEditMetadata={() => onEditTrack(tr)}
+                  onRemoveFromPlaylist={
+                    mode === 'custom' && customPlaylist && !searchFilter.trim() && sort === 'custom'
+                      ? () => void removeTrackFromPlaylist(customPlaylist.id, position)
+                      : undefined
+                  }
+                  onDeleteTrack={() => void deleteTrack(tr.id)}
+                />
               );
             })}
           </div>
+        )}
+        {customPlaylist && recommendations.length > 0 && !searchFilter.trim() && sort === 'custom' && (
+          <section className="border-t border-black/10 pt-6 dark:border-white/10">
+            <h2 className="text-2xl font-bold tracking-tight">Recommended for this playlist</h2>
+            <p className="mb-3 text-sm text-zinc-600 dark:text-[var(--syro-secondary)]">From your library, based on the artists and genres in this playlist.</p>
+            {recommendations.map((track) => (
+              <div key={track.id} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-black/5 dark:hover:bg-white/5">
+                <button type="button" title="Play" aria-label={`Play ${track.title}`} onClick={() => void playTrack(track, recommendations)}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  <CoverArt src={track.coverDataUrl} alt="" className="h-10 w-10" rounded="rounded-md" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">{track.title}</span>
+                    <span className="block truncate text-xs text-zinc-600 dark:text-[var(--syro-secondary)]">{track.artist}</span>
+                  </span>
+                </button>
+                <button type="button" aria-label={`Add ${track.title} to playlist`}
+                  onClick={() => void addTrackToPlaylist(customPlaylist.id, track.id)}
+                  className="rounded-full border border-current px-3 py-1 text-xs font-semibold hover:text-[var(--accent)]">Add</button>
+              </div>
+            ))}
+          </section>
         )}
       </div>
     </div>

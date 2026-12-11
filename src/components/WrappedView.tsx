@@ -51,7 +51,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
         subtext: topGenre
           ? `${topGenre.name} accounted for ${topGenre.percentage}% of your listening`
           : 'Import and listen to unlock your genre profile',
-        accent: '#8B5CF6',
+        accent: '#84AA98',
       },
     ];
   }, [stats]);
@@ -69,7 +69,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
           <h1 className="text-2xl md:text-4xl font-bold tracking-tight text-zinc-950 dark:text-white">
             Listening Statistics
           </h1>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-sm text-zinc-500 dark:text-[var(--syro-secondary)] mt-1">
             Real playback analytics recorded locally from your personal collection
           </p>
         </div>
@@ -133,7 +133,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
       {/* 4 Summary Metrics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-4 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06]">
-          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
             <span>Total listening time</span>
             <Clock size={15} />
           </div>
@@ -143,7 +143,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
         </div>
 
         <div className="p-4 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06]">
-          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
             <span>Playback sessions</span>
             <Music2 size={15} />
           </div>
@@ -153,7 +153,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
         </div>
 
         <div className="p-4 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06]">
-          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
             <span>Artists heard</span>
             <Users size={15} />
           </div>
@@ -163,7 +163,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
         </div>
 
         <div className="p-4 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06]">
-          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
             <span>Unique tracks played</span>
             <Disc3 size={15} />
           </div>
@@ -180,7 +180,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
             <h2 className="text-lg font-bold text-zinc-900 dark:text-white">
               Listening activity
             </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
               Minutes listened {activityMode === 'daily' ? 'over the last 14 days' : 'over the last 12 months'}
             </p>
           </div>
@@ -192,7 +192,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 activityMode === 'daily'
                   ? 'bg-white dark:bg-[#1C202B] text-zinc-900 dark:text-white shadow-sm'
-                  : 'text-zinc-500 dark:text-zinc-400'
+                  : 'text-zinc-500 dark:text-[var(--syro-secondary)]'
               }`}
             >
               Daily (14d)
@@ -203,7 +203,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 activityMode === 'monthly'
                   ? 'bg-white dark:bg-[#1C202B] text-zinc-900 dark:text-white shadow-sm'
-                  : 'text-zinc-500 dark:text-zinc-400'
+                  : 'text-zinc-500 dark:text-[var(--syro-secondary)]'
               }`}
             >
               Monthly (12m)
@@ -219,7 +219,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
                 key={'dateKey' in pt ? pt.dateKey : pt.monthKey}
                 className="flex-1 flex flex-col items-center justify-end h-full group min-w-0"
               >
-                <div className="text-[10px] font-mono-nums text-zinc-500 dark:text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity mb-1">
+                <div className="text-[10px] font-mono-nums text-zinc-500 dark:text-[var(--syro-secondary)] opacity-0 group-hover:opacity-100 transition-opacity mb-1">
                   {pt.minutes}m
                 </div>
                 <div className="w-full flex-1 flex items-end">
@@ -233,7 +233,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
                     title={`${pt.label}: ${pt.minutes} min`}
                   />
                 </div>
-                <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-2 truncate max-w-full">
+                <div className="text-[10px] text-zinc-500 dark:text-[var(--syro-secondary)] mt-2 truncate max-w-full">
                   {pt.label}
                 </div>
               </div>
@@ -259,7 +259,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
                 >
                   <span className="w-5 text-xs font-mono-nums text-zinc-400">{i + 1}</span>
                   <CoverArt
-                    src={artistPortraits[art.name] ?? art.coverDataUrl}
+                    src={artistPortraits[art.name]}
                     alt={art.name}
                     className="w-11 h-11"
                     rounded="rounded-full"
@@ -268,7 +268,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
                     <div className="text-sm font-semibold text-zinc-900 dark:text-white truncate">
                       {art.name}
                     </div>
-                    <div className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums">
+                    <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] font-mono-nums">
                       {art.plays} plays · {formatHoursMinutes(art.ms)}
                     </div>
                   </div>
@@ -290,7 +290,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
                 <div key={g.name}>
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <span className="font-medium text-zinc-900 dark:text-zinc-100">{g.name}</span>
-                    <span className="font-mono-nums text-zinc-500 dark:text-zinc-400">
+                    <span className="font-mono-nums text-zinc-500 dark:text-[var(--syro-secondary)]">
                       {g.percentage}% · {formatHoursMinutes(g.ms)}
                     </span>
                   </div>
@@ -336,11 +336,11 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
                     <div className="text-sm font-medium text-zinc-900 dark:text-white truncate">
                       {item.track.title}
                     </div>
-                    <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                    <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] truncate">
                       {item.track.artist}
                     </div>
                   </div>
-                  <span className="text-xs font-mono-nums text-zinc-500 dark:text-zinc-400 shrink-0">
+                  <span className="text-xs font-mono-nums text-zinc-500 dark:text-[var(--syro-secondary)] shrink-0">
                     {item.plays} plays
                   </span>
                 </button>
@@ -370,11 +370,11 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
                     <div className="text-sm font-medium text-zinc-900 dark:text-white truncate">
                       {alb.name}
                     </div>
-                    <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                    <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] truncate">
                       {alb.artist}
                     </div>
                   </div>
-                  <span className="text-xs font-mono-nums text-zinc-500 dark:text-zinc-400 shrink-0">
+                  <span className="text-xs font-mono-nums text-zinc-500 dark:text-[var(--syro-secondary)] shrink-0">
                     {formatHoursMinutes(alb.ms)}
                   </span>
                 </button>
@@ -390,7 +390,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
           Listening history
         </h2>
         {history.length === 0 ? (
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
             Listening history is empty. Start playing tracks to record sessions.
           </p>
         ) : (
@@ -409,7 +409,7 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ onNavigate }) => {
                       <div className="text-xs font-semibold text-zinc-900 dark:text-white truncate">
                         {tr?.title ?? 'Removed Track'}
                       </div>
-                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                      <div className="text-[11px] text-zinc-500 dark:text-[var(--syro-secondary)] truncate">
                         {ev.artist} · {ev.album}
                       </div>
                     </div>

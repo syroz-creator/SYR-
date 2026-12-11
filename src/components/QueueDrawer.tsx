@@ -3,8 +3,12 @@ import { ArrowDown, ArrowUp, Play, Trash2, X } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { formatDuration } from '../utils/musicMath';
 import { CoverArt } from './CoverArt';
+import { usePanelWidth } from './PanelResize';
 
-export const QueueDrawer: React.FC = () => {
+export const QueueDrawer: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
+  const queuePanel = usePanelWidth({
+    id: 'queue', label: 'Resize playback queue', side: 'right', initial: 384, min: 280, max: 620,
+  });
   const {
     queue,
     queueIndex,
@@ -24,8 +28,10 @@ export const QueueDrawer: React.FC = () => {
   return (
     <aside
       aria-label="Playback queue"
-      className="fixed right-0 top-0 bottom-[76px] md:bottom-[84px] z-40 w-80 sm:w-96 bg-white dark:bg-[#101319] border-l border-black/10 dark:border-white/10 shadow-2xl flex flex-col"
+      className={`${embedded ? 'syro-now-playing-queue dark' : 'fixed right-0 top-0 bottom-[76px] md:bottom-[84px] w-[min(100vw,var(--queue-width))]'} z-40 bg-white dark:bg-[#101319] border-l border-black/10 dark:border-white/10 shadow-2xl flex flex-col`}
+      style={{ '--queue-width': queuePanel.width + 'px' } as React.CSSProperties}
     >
+      {queuePanel.handle}
       <div className="h-16 px-5 border-b border-black/[0.06] dark:border-white/[0.06] flex items-center justify-between shrink-0">
         <h2 className="text-base font-bold text-zinc-900 dark:text-white">Playback Queue</h2>
         <button
@@ -41,7 +47,7 @@ export const QueueDrawer: React.FC = () => {
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
         {currentTrack && (
           <section>
-            <div className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-2">
+            <div className="text-xs font-semibold text-zinc-500 dark:text-[var(--syro-secondary)] mb-2">
               Now Playing
             </div>
             <div className="p-2.5 rounded-xl bg-black/[0.04] dark:bg-white/[0.06] flex items-center gap-3">
@@ -52,10 +58,10 @@ export const QueueDrawer: React.FC = () => {
                 className="w-11 h-11"
               />
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-[var(--accent)] truncate">
+                <div className="text-sm font-semibold text-[var(--accent)] [overflow-wrap:anywhere]">
                   {currentTrack.title}
                 </div>
-                <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] truncate">
                   {currentTrack.artist}
                 </div>
               </div>
@@ -68,7 +74,7 @@ export const QueueDrawer: React.FC = () => {
 
         <section>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+            <span className="text-xs font-semibold text-zinc-500 dark:text-[var(--syro-secondary)]">
               Next Up ({upcoming.length})
             </span>
             {upcoming.length > 0 && (
@@ -83,7 +89,7 @@ export const QueueDrawer: React.FC = () => {
           </div>
 
           {upcoming.length === 0 ? (
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 py-6 text-center">
+            <p className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] py-6 text-center">
               Queue is clear after the current track.
             </p>
           ) : (
@@ -112,10 +118,10 @@ export const QueueDrawer: React.FC = () => {
                       </span>
                     </button>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 [overflow-wrap:anywhere]">
                         {tr.title}
                       </div>
-                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                      <div className="text-[11px] text-zinc-500 dark:text-[var(--syro-secondary)] truncate">
                         {tr.artist}
                       </div>
                     </div>

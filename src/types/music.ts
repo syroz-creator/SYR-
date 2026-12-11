@@ -44,6 +44,9 @@ export interface Track {
   audioBlobId: string; // key in audioFiles object store
   coverDataUrl: string | null; // base64 data URL or asset path
   dominantColor: string; // hex e.g. '#3B82F6'
+  videoThumbnail?: string | null;
+  customArtwork?: boolean;
+  creditsText?: string;
   lyricsText: string; // raw LRC or plain text
   liked: boolean;
   playCount: number;
@@ -76,17 +79,23 @@ export interface ListeningEvent {
 export interface UserSettings {
   theme: ThemeMode;
   accentColor: string;
+  accentCustomized?: boolean;
   audioQuality: AudioQualityPreference;
   crossfadeSeconds: number; // 0 - 12
   eqPreset: EQPresetId;
   eqBands: EqualizerBands; // -12 to +12 dB
   volume: number; // 0 - 1
   sidebarCollapsed: boolean;
+  wallpaperDataUrl: string | null;
+  wallpaperOpacity: number;
+  wallpaperBlur: number;
+  wallpaperDimming: number;
+  reduceMotion: boolean;
 }
 
 export type AppView =
   | { name: 'home' }
-  | { name: 'search' }
+  | { name: 'search'; query?: string }
   | { name: 'library'; tab?: LibraryTab }
   | { name: 'artist'; artistName: string }
   | { name: 'album'; albumName: string; artistName?: string }
@@ -97,7 +106,7 @@ export type AppView =
 
 export type LibraryTab = 'songs' | 'artists' | 'albums' | 'playlists' | 'liked';
 
-export type SearchFilter = 'all' | 'songs' | 'artists' | 'albums' | 'playlists' | 'genres';
+export type SearchFilter = 'all' | 'songs' | 'videos' | 'artists' | 'albums' | 'playlists' | 'genres';
 
 export interface LyricLine {
   timeSec: number | null;
@@ -106,6 +115,7 @@ export interface LyricLine {
 
 export interface ParsedAudioMetadata {
   title: string;
+  lyricsText: string;
   artist: string;
   album: string;
   genre: string;

@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cleanFileTitle,
+  cleanTrackTitle,
   computeTrackFingerprint,
   findActiveLyricIndex,
   parseAudioMetadataFromBytes,
   parseLrcLyrics,
+  readAudioMetadata,
 } from './audioTags';
 import {
   buildPersonalizedMixes,
@@ -54,6 +56,18 @@ test('cleanFileTitle extracts track number, artist, and title from filename', ()
   assert.equal(res.title, 'Neon Harbor');
 });
 
+test('strips stacked video labels and VEVO channel branding while keeping song qualifiers', () => {
+  assert.deepEqual(cleanFileTitle('03 - IndigoVEVO - Night Drive (Live) [Official Music Video] - VEVO.mp4'), {
+    title: 'Night Drive (Live)',
+    artist: 'Indigo',
+    trackNumber: 3,
+  });
+  assert.equal(cleanTrackTitle('Our Official Music Video Story'), 'Our Official Music Video Story');
+  assert.equal(cleanTrackTitle('My Music Video'), 'My Music Video');
+  assert.equal(cleanTrackTitle('Night Drive (Remastered) [4K].mp4'), 'Night Drive (Remastered)');
+  assert.equal(cleanTrackTitle('Night Drive (Remastered) | Official Audio'), 'Night Drive (Remastered)');
+});
+
 test('parseAudioMetadataFromBytes parses ID3v2.3 TIT2 and TPE1 frames', () => {
   const encoder = new TextEncoder();
   const titlePayload = new Uint8Array([0, ...encoder.encode('Glass Horizon')]);
@@ -85,6 +99,34 @@ test('parseAudioMetadataFromBytes parses ID3v2.3 TIT2 and TPE1 frames', () => {
   assert.equal(parsed.title, 'Glass Horizon');
   assert.equal(parsed.artist, 'Mira Solis');
   assert.equal(parsed.format, 'MP3');
+});
+
+test('reads MP4 tags after the media payload and preserves embedded titles', async () => {
+  const atom = (name: string, ...contents: Buffer[]) => {
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(8 + contents.reduce((length, bytes) => length + bytes.length, 0));
+    header.write(name, 4, 'latin1');
+    return Buffer.concat([header, ...contents]);
+  };
+  const title = 'A title (Official Video)';
+  const data = atom('data', Buffer.alloc(8), Buffer.from(title));
+  const picture = Buffer.alloc(48, 1);
+  const cover = atom('covr', atom('data', Buffer.from([0, 0, 0, 14, 0, 0, 0, 0]), picture));
+  const embeddedArtist = atom('aART', atom('data', Buffer.alloc(8), Buffer.from('Embedded Album Artist')));
+  const lyrics = atom('\xa9lyr', atom('data', Buffer.alloc(8), Buffer.from('First lyric line')));
+  const tags = atom('ilst', atom('\xa9nam', data), embeddedArtist, lyrics, cover);
+  const media = new File([
+    atom('ftyp', Buffer.from('isom0000')),
+    atom('mdat', Buffer.alloc(3 * 1024 * 1024)),
+    atom('moov', atom('udta', atom('meta', Buffer.alloc(4), tags))),
+  ], '02 - Filename Artist - Different title (Official Video).mp4', { type: 'video/mp4' });
+
+  const metadata = await readAudioMetadata(media);
+  assert.equal(metadata.title, title);
+  assert.equal(metadata.artist, 'Embedded Album Artist');
+  assert.equal(metadata.lyricsText, 'First lyric line');
+  assert.equal(metadata.trackNumber, 2);
+  assert.equal(metadata.coverDataUrl, `data:image/png;base64,${picture.toString('base64')}`);
 });
 
 test('parseLrcLyrics and findActiveLyricIndex resolve timestamped lines accurately', () => {
@@ -190,7 +232,12 @@ test('buildPersonalizedMixes and format helpers produce clean values', () => {
     makeTrack({ id: 't2', genre: 'Jazz', artist: 'Mira Solis', liked: true }),
   ];
   const mixes = buildPersonalizedMixes(tracks);
-  assert.ok(mixes.length >= 2);
+  assert.equal(mixes.length, 0);
+  const rotation = buildPersonalizedMixes(Array.from({ length: 5 }, (_, i) =>
+    makeTrack({ id: String(i), genre: 'Jazz', playCount: i + 2 })));
+  assert.ok(rotation.some((mix) => mix.title === 'Jazz Mix'));
+  assert.ok(rotation.some((mix) => mix.title === 'On Repeat'));
+  assert.equal(new Set(rotation.map((mix) => mix.id)).size, rotation.length);
   assert.equal(formatDuration(125), '2:05');
   assert.equal(formatHoursMinutes(5_400_000), '1h 30m');
   assert.equal(getTimeGreeting(new Date('2026-12-04T09:00:00')), 'Good morning');

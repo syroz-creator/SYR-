@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: syro-cloud
+    runtime: node
+    plan: 0.5c-512mb
+    buildCommand: npm install --legacy-peer-deps --ignore-scripts && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: syro-library
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: NODE_VERSION
+        value: 24.13.1
+      - key: SYRO_DATA_DIR
+        value: /var/data
+      - key: SYRO_SETUP_KEY
+        generateValue: true
+      - key: SYRO_SESSION_KEY
+        generateValue: true

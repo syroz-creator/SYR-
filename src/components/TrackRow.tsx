@@ -1,5 +1,10 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  Film,
+  Clock,
+  ArrowUp,
+  ArrowDown,
   Heart,
   ListPlus,
   MoreHorizontal,
@@ -13,9 +18,11 @@ import {
 import type { Playlist, Track } from '../types/music';
 import { formatDuration } from '../utils/musicMath';
 import { CoverArt } from './CoverArt';
+import { PlayingIndicator } from './PlayingIndicator';
 
 interface TrackRowProps {
   track: Track;
+  showDate?: boolean;
   index: number;
   isActive: boolean;
   isPlaying: boolean;
@@ -28,6 +35,9 @@ interface TrackRowProps {
   onPlayNext: () => void;
   onAddToPlaylist: (playlistId: string) => void;
   onEditMetadata: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  onDragEnd?: () => void;
   onRemoveFromPlaylist?: () => void;
   onDeleteTrack?: () => void;
   draggable?: boolean;
@@ -38,6 +48,7 @@ interface TrackRowProps {
 
 export const TrackRow: React.FC<TrackRowProps> = ({
   track,
+  showDate = false,
   index,
   isActive,
   isPlaying,
@@ -50,6 +61,9 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   onPlayNext,
   onAddToPlaylist,
   onEditMetadata,
+  onMoveUp,
+  onMoveDown,
+  onDragEnd,
   onRemoveFromPlaylist,
   onDeleteTrack,
   draggable = false,
@@ -58,14 +72,66 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   onDrop,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    const menu = menuRef.current;
+    const content = trigger?.closest('main');
+    if (!menuOpen || !trigger || !menu) return;
+
+    const positionMenu = () => {
+      const anchor = trigger.getBoundingClientRect();
+      const bounds = content?.getBoundingClientRect();
+      const top = (bounds?.top ?? 0) + 8;
+      const bottom = (bounds?.bottom ?? window.innerHeight) - 8;
+      if (anchor.bottom < top || anchor.top > bottom) {
+        setMenuOpen(false);
+        return;
+      }
+
+      const below = Math.max(0, bottom - anchor.bottom - 6);
+      const above = Math.max(0, anchor.top - top - 6);
+      const opensUp = menu.scrollHeight > below && above > below;
+      const height = opensUp ? above : below;
+      menu.style.maxHeight = `${height}px`;
+      menu.style.left = `${Math.max(8, Math.min(anchor.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8))}px`;
+      menu.style.top = opensUp ? 'auto' : `${anchor.bottom + 6}px`;
+      menu.style.bottom = opensUp ? `${window.innerHeight - anchor.top + 6}px` : 'auto';
+      menu.dataset.side = opensUp ? 'above' : 'below';
+    };
+
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setMenuOpen(false);
+        trigger.focus();
+      }
+    };
+    positionMenu();
+    menu.focus({ preventScroll: true });
+    const resizeObserver = new ResizeObserver(positionMenu);
+    if (content) resizeObserver.observe(content);
+    window.addEventListener('resize', positionMenu);
+    window.addEventListener('scroll', positionMenu, true);
+    window.addEventListener('keydown', onEscape, true);
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener('resize', positionMenu);
+      window.removeEventListener('scroll', positionMenu, true);
+      window.removeEventListener('keydown', onEscape, true);
+    };
+  }, [menuOpen]);
 
   return (
     <div
       draggable={draggable}
       onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className={`group relative grid grid-cols-[36px_minmax(0,1fr)_auto] md:grid-cols-[40px_minmax(0,1.6fr)_minmax(0,1fr)_88px_100px] items-center gap-3 px-3 py-2 rounded-xl transition-colors ${
+      className={`syro-track-grid syro-track-row ${showDate ? 'syro-track-grid-dated' : ''} group relative rounded-lg transition-colors ${
         isActive
           ? 'bg-black/[0.06] dark:bg-white/[0.08]'
           : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
@@ -77,7 +143,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           type="button"
           onClick={onPlay}
           aria-label={isActive && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-          className="w-9 h-9 rounded-lg flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="w-9 h-9 rounded-lg flex items-center justify-center text-zinc-500 dark:text-[var(--syro-secondary)] hover:text-zinc-900 dark:hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           {isActive && isPlaying ? (
             <Pause size={16} className="text-[var(--accent)] fill-current" />
@@ -106,9 +172,9 @@ export const TrackRow: React.FC<TrackRowProps> = ({
         >
           <CoverArt
             src={track.coverDataUrl}
-            alt={`${track.album} cover`}
+            alt={`${track.album === 'Imported Singles' ? track.title : track.album} cover`}
             accentColor={track.dominantColor}
-            className="w-10 h-10"
+            className="syro-track-cover"
             rounded="rounded-lg"
             iconSize={16}
           />
@@ -117,13 +183,15 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           <button
             type="button"
             onClick={onPlay}
-            className={`block text-left text-sm font-medium truncate max-w-full hover:underline ${
+            title={track.title}
+            className={`flex max-w-full items-center gap-2 text-left text-sm font-medium hover:underline ${
               isActive ? 'text-[var(--accent)]' : 'text-zinc-900 dark:text-zinc-100'
             }`}
           >
-            {track.title}
+            {isActive && isPlaying && <PlayingIndicator />}
+            <span className="truncate">{track.title}</span>
           </button>
-          <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 truncate">
+          <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-[var(--syro-secondary)] truncate">
             <button
               type="button"
               onClick={() => onArtistClick(track.artist)}
@@ -131,10 +199,15 @@ export const TrackRow: React.FC<TrackRowProps> = ({
             >
               {track.artist}
             </button>
+            {track.format === 'MP4' && (
+              <span className="shrink-0" title="Music video">
+                <Film size={13} role="img" aria-label="Music video" />
+              </span>
+            )}
             <span aria-hidden="true" className="hidden sm:inline">
               ·
             </span>
-            <span className="hidden sm:inline text-zinc-400 dark:text-zinc-500">
+            <span className="hidden sm:inline text-zinc-400 dark:text-[var(--syro-muted)]">
               {track.format}
             </span>
           </div>
@@ -142,54 +215,67 @@ export const TrackRow: React.FC<TrackRowProps> = ({
       </div>
 
       {/* Album column (desktop) */}
-      <div className="hidden md:block min-w-0">
+      <div className="hidden min-w-0 @min-[540px]/tracks:block">
         <button
           type="button"
           onClick={() => onAlbumClick(track.album, track.artist)}
-          className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:underline truncate max-w-full block text-left"
+          className="text-xs text-zinc-600 dark:text-[var(--syro-secondary)] hover:text-zinc-900 dark:hover:text-zinc-100 hover:underline truncate max-w-full block text-left"
         >
           {track.album}
         </button>
       </div>
 
-      {/* Play count / duration */}
-      <div className="hidden md:flex items-center justify-end gap-3 text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums">
+      {showDate && <span className="syro-track-date text-xs text-[var(--syro-secondary)]">
+        {track.addedAt ? dateFormat.format(track.addedAt) : '—'}
+      </span>}
+
+      {/* Duration */}
+      <div className="syro-track-time items-center justify-end text-xs text-zinc-500 dark:text-[var(--syro-secondary)] font-mono-nums">
         <span>{formatDuration(track.duration)}</span>
       </div>
 
       {/* Actions */}
-      <div className="flex items-center justify-end gap-1 relative">
+      <div className="syro-track-actions flex items-center justify-end gap-1 relative">
         <button
           type="button"
           onClick={onToggleLike}
+          aria-pressed={track.liked}
           aria-label={track.liked ? `Remove ${track.title} from Liked Songs` : `Like ${track.title}`}
-          className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          className={`syro-row-action w-8 h-9 rounded-lg flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
             track.liked
               ? 'text-[var(--accent)]'
               : 'text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
           }`}
         >
-          <Heart size={16} className={track.liked ? 'fill-current' : ''} />
+          <Heart size={16} className={track.liked ? 'syro-liked-icon fill-current' : ''} />
         </button>
 
         <button
           type="button"
+          ref={triggerRef}
           onClick={() => setMenuOpen((o) => !o)}
           aria-label={`More options for ${track.title}`}
           aria-expanded={menuOpen}
-          className="w-9 h-9 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          title="Track options"
+          className="syro-row-action w-8 h-9 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <MoreHorizontal size={16} />
         </button>
 
-        {menuOpen && (
+        {menuOpen && createPortal(
           <>
             <div
               className="fixed inset-0 z-40"
               onClick={() => setMenuOpen(false)}
               aria-hidden="true"
             />
-            <div className="absolute right-0 top-10 z-50 w-56 rounded-xl bg-white dark:bg-[#181B22] border border-black/10 dark:border-white/10 shadow-xl py-1.5 text-sm">
+            <div
+              ref={menuRef}
+              tabIndex={-1}
+              role="group"
+              aria-label={`Options for ${track.title}`}
+              className="syro-track-menu fixed z-50 w-56 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-xl border border-black/10 bg-white py-1.5 text-sm shadow-xl outline-none dark:border-white/10 dark:bg-[var(--syro-highlight)]"
+            >
               <button
                 type="button"
                 onClick={() => {
@@ -248,6 +334,17 @@ export const TrackRow: React.FC<TrackRowProps> = ({
                 </div>
               )}
 
+              {(onMoveUp || onMoveDown) && (
+                <div className="my-1 border-t border-black/10 pt-1 dark:border-white/10">
+                  {[{ action: onMoveUp, icon: ArrowUp, label: 'Move up' }, { action: onMoveDown, icon: ArrowDown, label: 'Move down' }].map(({ action, icon: Icon, label }) => (
+                    <button key={label} type="button" disabled={!action}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                      onClick={() => { action?.(); setMenuOpen(false); triggerRef.current?.focus(); }}>
+                      <Icon size={15} />{label}
+                    </button>
+                  ))}
+                </div>
+              )}
               {onRemoveFromPlaylist && (
                 <button
                   type="button"
@@ -276,9 +373,25 @@ export const TrackRow: React.FC<TrackRowProps> = ({
                 </button>
               )}
             </div>
-          </>
+          </>,
+          document.body,
         )}
       </div>
     </div>
   );
 };
+
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+export function TrackListHeader({ showDate = false }: { showDate?: boolean }) {
+  return (
+    <div className={`syro-track-grid syro-track-header sticky top-0 z-10 text-xs font-semibold text-zinc-600 dark:text-[var(--syro-secondary)] ${showDate ? 'syro-track-grid-dated' : ''}`}>
+      <span className="text-center" aria-label="Track number">#</span>
+      <span>Title</span>
+      <span className="hidden @min-[540px]/tracks:block">Album</span>
+      {showDate && <span className="syro-track-date">Date added</span>}
+      <span className="syro-track-time justify-end" title="Duration"><Clock size={15} aria-label="Duration" /></span>
+      <span />
+    </div>
+  );
+}

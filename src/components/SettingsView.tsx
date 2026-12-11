@@ -9,16 +9,16 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { CloudSyncSettings } from './CloudSyncSettings';
 import { useLibrary } from '../context/LibraryContext';
 import {
   EQ_FREQUENCIES,
-  type AudioQualityPreference,
   type EQPresetId,
 } from '../types/music';
 import { ACCENT_SWATCHES, EQ_PRESETS, exportPlaylistM3U, formatBytes, parseM3UPlaylist } from '../utils/musicMath';
 import type { LibraryBackupPayload } from '../utils/db';
 
-export const SettingsView: React.FC = () => {
+export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }) => {
   const {
     tracks,
     playlists,
@@ -132,7 +132,7 @@ export const SettingsView: React.FC = () => {
         <h1 className="text-2xl md:text-3xl font-bold text-zinc-950 dark:text-white">
           Settings
         </h1>
-        <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+        <p className="text-sm text-zinc-500 dark:text-[var(--syro-secondary)] mt-1">
           Personalize appearance, audio engine, equalizer curves, and local storage
         </p>
       </div>
@@ -154,7 +154,9 @@ export const SettingsView: React.FC = () => {
       )}
 
       {/* Appearance */}
-      <section className="p-5 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] space-y-6">
+      {accountName && <CloudSyncSettings accountName={accountName} />}
+
+      <section className="p-5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] space-y-6">
         <h2 className="text-lg font-bold text-zinc-900 dark:text-white">
           Theme & Accent Color
         </h2>
@@ -164,7 +166,7 @@ export const SettingsView: React.FC = () => {
             <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
               Color Theme
             </div>
-            <div className="text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
               Switch between dark studio mode and crisp daylight mode
             </div>
           </div>
@@ -177,7 +179,7 @@ export const SettingsView: React.FC = () => {
               className={`px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
                 settings.theme === 'dark'
                   ? 'bg-zinc-900 text-white shadow-sm'
-                  : 'text-zinc-600 dark:text-zinc-400'
+                  : 'text-zinc-600 dark:text-[var(--syro-secondary)]'
               }`}
             >
               <Moon size={14} />
@@ -190,7 +192,7 @@ export const SettingsView: React.FC = () => {
               className={`px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
                 settings.theme === 'light'
                   ? 'bg-white text-zinc-900 shadow-sm'
-                  : 'text-zinc-600 dark:text-zinc-400'
+                  : 'text-zinc-600 dark:text-[var(--syro-secondary)]'
               }`}
             >
               <Sun size={14} />
@@ -204,7 +206,7 @@ export const SettingsView: React.FC = () => {
             <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
               Accent Color
             </div>
-            <div className="text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
               Applies to active controls, progress sliders, and highlights
             </div>
           </div>
@@ -218,7 +220,7 @@ export const SettingsView: React.FC = () => {
                   type="button"
                   onClick={() => void updateSettings({ accentColor: sw.hex })}
                   aria-label={`Set accent color ${sw.name}`}
-                  className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 ring-offset-2 ring-offset-white dark:ring-offset-[#13161D] focus-visible:ring-2"
+                  className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 ring-offset-2 ring-offset-white dark:ring-offset-[#191919] focus-visible:ring-2"
                   style={{
                     backgroundColor: sw.hex,
                     color: sw.contrast,
@@ -243,8 +245,57 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
+      <section className="space-y-4 rounded-2xl bg-white p-5 dark:bg-[var(--syro-panel)]">
+        <h2 className="text-lg font-bold">Wallpaper</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="cursor-pointer rounded-full bg-black/5 px-4 py-2 text-sm focus-within:outline dark:bg-white/10">
+            Choose image
+            <input type="file" accept="image/*" className="sr-only" onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => {
+                if (typeof reader.result === 'string') void updateSettings({ wallpaperDataUrl: reader.result });
+              };
+              reader.readAsDataURL(file);
+            }} />
+          </label>
+          {settings.wallpaperDataUrl && (
+            <button type="button" className="text-sm hover:underline" onClick={() => void updateSettings({ wallpaperDataUrl: null })}>
+              Remove wallpaper
+            </button>
+          )}
+        </div>
+        <div className="grid max-w-xl gap-3">
+          {([
+            { key: 'wallpaperOpacity', label: 'Wallpaper opacity', max: 1, step: 0.01, unit: '%' },
+            { key: 'wallpaperBlur', label: 'Wallpaper blur', max: 24, step: 1, unit: 'px' },
+            { key: 'wallpaperDimming', label: 'Background dimming', max: 0.85, step: 0.01, unit: '%' },
+          ] as const).map(({ key, label, max, step, unit }) => (
+            <label key={key} className="grid grid-cols-[9rem_minmax(0,1fr)_3rem] items-center gap-3 text-sm">
+              {label}
+              <input type="range" className="syro-range w-full" min={0} max={max} step={step}
+                value={settings[key]} disabled={!settings.wallpaperDataUrl}
+                onChange={(event) => void updateSettings({ [key]: event.target.valueAsNumber })} />
+              <span className="text-right tabular-nums">{Math.round(settings[key] * (unit === '%' ? 100 : 1))}{unit}</span>
+            </label>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-lg bg-white p-5 dark:bg-[var(--syro-panel)]">
+        <h2 className="text-lg font-semibold">Accessibility</h2>
+        <label className="flex items-center gap-3 text-sm">
+          <input type="checkbox" checked={settings.reduceMotion} className="accent-[var(--accent)]"
+            onChange={(event) => void updateSettings({ reduceMotion: event.target.checked })} />
+          Reduce motion
+        </label>
+        <p className="text-xs text-[var(--syro-secondary)]">Reduce transitions and animated video backgrounds. System motion preferences also apply.</p>
+      </section>
+
       {/* Audio Engine & Equalizer */}
-      <section className="p-5 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] space-y-6">
+      <section className="p-5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] space-y-6">
         <h2 className="text-lg font-bold text-zinc-900 dark:text-white">
           Playback, Crossfade & Equalizer
         </h2>
@@ -255,22 +306,11 @@ export const SettingsView: React.FC = () => {
             <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
               Audio Playback Quality
             </div>
-            <div className="text-xs text-zinc-500 dark:text-zinc-400">
-              Native lossless decoding for WAV/FLAC with zero compression artifacts
+            <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
+              SYRO plays the quality of your imported file without re-encoding it.
             </div>
           </div>
-          <select
-            aria-label="Audio playback quality"
-            value={settings.audioQuality}
-            onChange={(e) =>
-              void updateSettings({ audioQuality: e.target.value as AudioQualityPreference })
-            }
-            className="h-9 px-3 rounded-xl bg-zinc-100 dark:bg-white/[0.07] border border-black/10 dark:border-white/10 text-xs font-medium text-zinc-900 dark:text-white"
-          >
-            <option value="lossless">Lossless (Original File)</option>
-            <option value="high">High Fidelity</option>
-            <option value="balanced">Balanced (Low Power)</option>
-          </select>
+          <span className="text-sm font-medium">Original file</span>
         </div>
 
         {/* Crossfade */}
@@ -280,7 +320,7 @@ export const SettingsView: React.FC = () => {
               <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                 Crossfade Duration
               </div>
-              <div className="text-xs text-zinc-500 dark:text-zinc-400">
+              <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
                 Smoothly blend the end of one song into the next
               </div>
             </div>
@@ -309,7 +349,7 @@ export const SettingsView: React.FC = () => {
               <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                 10-Band Audio Equalizer
               </div>
-              <div className="text-xs text-zinc-500 dark:text-zinc-400">
+              <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
                 Real-time Web Audio API peaking filters (-12 dB to +12 dB)
               </div>
             </div>
@@ -371,7 +411,7 @@ export const SettingsView: React.FC = () => {
                       className="syro-range w-20 h-5 -rotate-90"
                     />
                   </div>
-                  <span className="text-[10px] font-mono-nums text-zinc-500 dark:text-zinc-400">
+                  <span className="text-[10px] font-mono-nums text-zinc-500 dark:text-[var(--syro-secondary)]">
                     {formatFreq(freq)}
                   </span>
                 </div>
@@ -382,7 +422,7 @@ export const SettingsView: React.FC = () => {
       </section>
 
       {/* Storage, Backup & Playlists */}
-      <section className="p-5 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] space-y-5">
+      <section className="p-5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] space-y-5">
         <div className="flex items-center gap-2">
           <HardDrive size={18} className="text-[var(--accent)]" />
           <h2 className="text-lg font-bold text-zinc-900 dark:text-white">
@@ -393,25 +433,25 @@ export const SettingsView: React.FC = () => {
         {storageInfo && (
           <div className="p-4 rounded-xl bg-zinc-50 dark:bg-white/[0.04] border border-black/[0.05] dark:border-white/[0.05] grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
             <div>
-              <div className="text-zinc-500 dark:text-zinc-400">Audio Library</div>
+              <div className="text-zinc-500 dark:text-[var(--syro-secondary)]">Audio Library</div>
               <div className="text-sm font-bold text-zinc-900 dark:text-white font-mono-nums mt-0.5">
                 {formatBytes(storageInfo.audioBytes)}
               </div>
             </div>
             <div>
-              <div className="text-zinc-500 dark:text-zinc-400">Stored Tracks</div>
+              <div className="text-zinc-500 dark:text-[var(--syro-secondary)]">Stored Tracks</div>
               <div className="text-sm font-bold text-zinc-900 dark:text-white font-mono-nums mt-0.5">
                 {storageInfo.trackCount}
               </div>
             </div>
             <div>
-              <div className="text-zinc-500 dark:text-zinc-400">Playlists</div>
+              <div className="text-zinc-500 dark:text-[var(--syro-secondary)]">Playlists</div>
               <div className="text-sm font-bold text-zinc-900 dark:text-white font-mono-nums mt-0.5">
                 {storageInfo.playlistCount}
               </div>
             </div>
             <div>
-              <div className="text-zinc-500 dark:text-zinc-400">Browser Used</div>
+              <div className="text-zinc-500 dark:text-[var(--syro-secondary)]">Browser Used</div>
               <div className="text-sm font-bold text-zinc-900 dark:text-white font-mono-nums mt-0.5">
                 {storageInfo.browserUsedBytes !== null
                   ? formatBytes(storageInfo.browserUsedBytes)
@@ -478,7 +518,7 @@ export const SettingsView: React.FC = () => {
             <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
               Clear Listening History
             </div>
-            <div className="text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
               Removes playback timestamps and resets Listening Statistics while keeping your files
             </div>
           </div>

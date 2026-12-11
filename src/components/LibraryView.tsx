@@ -5,7 +5,7 @@ import { usePlayer } from '../context/PlayerContext';
 import { deriveAlbums, deriveArtists, formatHoursMinutes, getLikedTracks } from '../utils/musicMath';
 import type { AppView, LibraryTab, Track } from '../types/music';
 import { CoverArt } from './CoverArt';
-import { TrackRow } from './TrackRow';
+import { TrackListHeader, TrackRow } from './TrackRow';
 
 interface LibraryViewProps {
   initialTab?: LibraryTab;
@@ -31,6 +31,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const {
     tracks,
     playlists,
+    playlistCovers,
     artistPortraits,
     toggleLikeTrack,
     addTrackToPlaylist,
@@ -73,7 +74,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <h1 className="text-2xl md:text-3xl font-bold text-zinc-950 dark:text-white">
             Your Library
           </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] mt-1">
             {tracks.length} songs · {artists.length} artists · {albums.length} albums ·{' '}
             {playlists.length} playlists
           </p>
@@ -103,7 +104,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {showNewPlaylist && (
         <form
           onSubmit={handleCreatePlaylist}
-          className="p-4 rounded-2xl bg-white dark:bg-[#13161D] border border-black/10 dark:border-white/10 flex flex-wrap items-center gap-3 max-w-lg"
+          className="p-4 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/10 dark:border-white/10 flex flex-wrap items-center gap-3 max-w-lg"
         >
           <input
             type="text"
@@ -161,14 +162,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
         {(activeTab === 'songs' || activeTab === 'liked') && (
           <div className="flex items-center gap-2">
-            <label htmlFor="library-sort" className="text-xs text-zinc-500 dark:text-zinc-400">
+            <label htmlFor="library-sort" className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)]">
               Sort
             </label>
             <select
               id="library-sort"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              className="h-8 px-2.5 rounded-lg text-xs bg-white dark:bg-[#13161D] border border-black/10 dark:border-white/10 text-zinc-800 dark:text-zinc-200"
+              className="h-8 px-2.5 rounded-lg text-xs bg-white dark:bg-[var(--syro-panel)] border border-black/10 dark:border-white/10 text-zinc-800 dark:text-zinc-200"
             >
               <option value="recent">Recently Added</option>
               <option value="title">Title A–Z</option>
@@ -194,7 +195,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {(activeTab === 'songs' || activeTab === 'liked') && (
         <div>
           {sortedTracks.length === 0 ? (
-            <div className="py-16 text-center text-sm text-zinc-500 dark:text-zinc-400">
+            <div className="py-16 text-center text-sm text-zinc-500 dark:text-[var(--syro-secondary)]">
               {activeTab === 'liked' ? (
                 <div className="space-y-2">
                   <Heart size={28} className="mx-auto text-zinc-400" />
@@ -205,7 +206,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] p-2">
+            <div className="syro-track-list">
+              <TrackListHeader />
               {sortedTracks.map((tr, idx) => (
                 <TrackRow
                   key={tr.id}
@@ -240,10 +242,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               key={art.name}
               type="button"
               onClick={() => onNavigate({ name: 'artist', artistName: art.name })}
-              className="p-4 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[#191D26] text-left transition-colors"
+              className="p-4 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[var(--syro-highlight)] text-left transition-colors"
             >
               <CoverArt
-                src={artistPortraits[art.name] ?? art.coverDataUrl}
+                src={artistPortraits[art.name]}
                 alt={art.name}
                 accentColor={art.dominantColor}
                 className="w-full aspect-square mb-3"
@@ -252,11 +254,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <div className="text-sm font-semibold text-zinc-900 dark:text-white truncate">
                 {art.name}
               </div>
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+              <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] mt-0.5 truncate">
                 {art.albumCount} {art.albumCount === 1 ? 'album' : 'albums'} · {art.trackCount}{' '}
                 {art.trackCount === 1 ? 'song' : 'songs'}
               </div>
-              <div className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
+              <div className="text-[11px] text-zinc-400 dark:text-[var(--syro-muted)] mt-0.5">
                 {formatHoursMinutes(art.totalListeningMs)} listened
               </div>
             </button>
@@ -270,7 +272,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           {albums.map((alb) => (
             <div
               key={`${alb.name}::${alb.artist}`}
-              className="group p-3.5 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[#191D26] transition-colors"
+              className="group p-3.5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[var(--syro-highlight)] transition-colors"
             >
               <div className="relative mb-3">
                 <button
@@ -312,7 +314,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               >
                 {alb.name}
               </button>
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+              <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] truncate mt-0.5">
                 {alb.artist}
                 {alb.year ? ` · ${alb.year}` : ''}
               </div>
@@ -329,10 +331,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               key={pl.id}
               type="button"
               onClick={() => onNavigate({ name: 'playlist', playlistId: pl.id })}
-              className="p-4 rounded-2xl bg-white dark:bg-[#13161D] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[#191D26] text-left transition-colors"
+              className="p-4 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] hover:bg-zinc-50 dark:hover:bg-[var(--syro-highlight)] text-left transition-colors"
             >
               <CoverArt
-                src={pl.coverDataUrl}
+                src={playlistCovers.get(pl.id)}
                 alt={pl.name}
                 className="w-full aspect-square mb-3"
                 rounded="rounded-xl"
@@ -340,7 +342,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <div className="text-sm font-semibold text-zinc-900 dark:text-white truncate">
                 {pl.name}
               </div>
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              <div className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] mt-0.5">
                 {pl.trackIds.length} {pl.trackIds.length === 1 ? 'song' : 'songs'}
               </div>
             </button>

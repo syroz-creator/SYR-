@@ -1,15 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, FileAudio, FolderOpen, Upload, X, AlertCircle } from 'lucide-react';
 import { useLibrary, type ImportSummary } from '../context/LibraryContext';
-import { isSupportedAudioFile } from '../utils/audioTags';
 
 interface ImportModalProps {
   open: boolean;
-  initialFiles?: File[];
+  droppedFiles: Promise<File[]> | null;
   onClose: () => void;
 }
 
-async function readAllFilesFromDataTransfer(dt: DataTransfer): Promise<File[]> {
+export async function readAllFilesFromDataTransfer(dt: DataTransfer): Promise<File[]> {
   const files: File[] = [];
   const items = dt.items;
   if (!items || items.length === 0) {
@@ -64,42 +63,61 @@ async function readAllFilesFromDataTransfer(dt: DataTransfer): Promise<File[]> {
   return Array.from(dt.files);
 }
 
-export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
+export const ImportModal: React.FC<ImportModalProps> = ({ open, droppedFiles, onClose }) => {
   const { importAudioFiles } = useLibrary();
   const [isDragging, setIsDragging] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
+  const [importError, setImportError] = useState(false);
+  const busy = useRef(false);
+  const handledDrop = useRef<Promise<File[]> | null>(null);
   const [allowDuplicates, setAllowDuplicates] = useState(false);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
-  if (!open) return null;
-
-  const processFiles = async (rawFiles: File[]) => {
-    const audioCandidates = rawFiles.filter((f) => isSupportedAudioFile(f.name, f.type));
-    const nonAudioCount = rawFiles.length - audioCandidates.length;
-
+  const processFiles = useCallback(async (source: File[] | Promise<File[]>, previous?: ImportSummary) => {
+    if (busy.current) return;
+    busy.current = true;
     setIsImporting(true);
     setSummary(null);
+    setProgress(null);
+    setImportError(false);
     try {
-      const res = await importAudioFiles(audioCandidates, allowDuplicates);
-      if (nonAudioCount > 0 && res.failedFiles.length === 0 && res.imported.length === 0) {
-        res.failedFiles.push(`${nonAudioCount} non-audio file(s) ignored`);
-      }
-      setSummary(res);
+      const files = await source;
+      setProgress({ processed: 0, total: files.length });
+      const result = await importAudioFiles(files, allowDuplicates, (processed) => {
+        setProgress({ processed, total: files.length });
+      });
+      setSummary(previous ? {
+        imported: [...previous.imported, ...result.imported],
+        skippedDuplicates: [...previous.skippedDuplicates, ...result.skippedDuplicates],
+        failedFiles: result.failedFiles,
+        unsupportedCount: previous.unsupportedCount + result.unsupportedCount,
+      } : result);
+    } catch {
+      setSummary(previous ?? null);
+      setImportError(true);
     } finally {
+      busy.current = false;
       setIsImporting(false);
     }
-  };
+  }, [allowDuplicates, importAudioFiles]);
 
-  const handleDrop = async (e: React.DragEvent) => {
+  useEffect(() => {
+    if (open && droppedFiles && handledDrop.current !== droppedFiles) {
+      handledDrop.current = droppedFiles;
+      void processFiles(droppedFiles);
+    }
+  }, [open, droppedFiles, processFiles]);
+
+  if (!open) return null;
+
+  const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-    const files = await readAllFilesFromDataTransfer(e.dataTransfer);
-    if (files.length > 0) {
-      await processFiles(files);
-    }
+    if (!busy.current) void processFiles(readAllFilesFromDataTransfer(e.dataTransfer));
   };
 
   return (
@@ -111,7 +129,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
     >
       <div
         className="fixed inset-0 bg-black/65 backdrop-blur-sm"
-        onClick={onClose}
+        onClick={() => { if (!busy.current) onClose(); }}
         aria-hidden="true"
       />
       <div className="relative z-10 w-full max-w-xl rounded-3xl bg-white dark:bg-[#13161D] border border-black/10 dark:border-white/10 shadow-2xl p-6 space-y-5">
@@ -123,13 +141,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
             >
               Import Local Music
             </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              MP3, WAV, FLAC, M4A, AAC, and OGG files are stored offline in your browser
+            <p className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] mt-0.5">
+              MP3, WAV, FLAC, M4A, AAC, OGG, and MP4 files are stored offline in your browser
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            disabled={isImporting}
             aria-label="Close import dialog"
             className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5"
           >
@@ -156,12 +175,26 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
           </div>
           <div className="text-sm font-semibold text-zinc-900 dark:text-white">
             {isImporting
-              ? 'Extracting metadata, artwork, and storing audio...'
+              ? progress ? 'Importing music?' : 'Scanning files?'
               : 'Drag and drop songs or entire music folders here'}
           </div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-zinc-500 dark:text-[var(--syro-secondary)] mt-1">
             Automatically reads ID3, FLAC, MP4/M4A, and WAV tags plus embedded album covers
           </p>
+
+          {isImporting && progress && progress.total > 0 && (
+            <div className="mx-auto mt-4 max-w-xs">
+              <progress
+                aria-label="Import progress"
+                value={progress.processed}
+                max={progress.total}
+                className="w-full accent-[var(--accent)]"
+              />
+              <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                {progress.processed} of {progress.total} files processed
+              </p>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-center gap-3 mt-5">
             <button
@@ -172,7 +205,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
             >
               <FileAudio size={15} />
-              <span>Select Audio Files</span>
+              <span>Select Audio or MP4 Files</span>
             </button>
             <button
               type="button"
@@ -189,7 +222,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
             ref={fileInputRef}
             type="file"
             multiple
-            accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus"
+            accept="audio/*,video/mp4,.mp4,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus"
             onChange={(e) => {
               const list = e.target.files ? Array.from(e.target.files) : [];
               if (list.length > 0) void processFiles(list);
@@ -217,11 +250,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
           <input
             type="checkbox"
             checked={allowDuplicates}
+            disabled={isImporting}
             onChange={(e) => setAllowDuplicates(e.target.checked)}
             className="w-4 h-4 accent-[var(--accent)]"
           />
         </label>
 
+        {importError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">Could not complete the import.</p>}
         {/* Import Result Summary */}
         {summary && (
           <div className="rounded-2xl bg-zinc-50 dark:bg-white/[0.04] border border-black/[0.07] dark:border-white/[0.07] p-4 space-y-2 text-xs">
@@ -247,9 +282,27 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
             {summary.failedFiles.length > 0 && (
               <div className="flex items-start gap-2 text-red-600 dark:text-red-400">
                 <AlertCircle size={15} className="shrink-0 mt-0.5" />
-                <div>Unsupported or unreadable: {summary.failedFiles.slice(0, 3).join(', ')}</div>
+                <div>
+                  Could not import {summary.failedFiles.length} {summary.failedFiles.length === 1 ? 'file' : 'files'}.
+                  {' '}{summary.failedFiles.slice(0, 3).map((file) => file.name).join(', ')}
+                  {summary.failedFiles.length > 3 && '?'}
+                </div>
               </div>
             )}
+            {summary.unsupportedCount > 0 && (
+              <p>Skipped {summary.unsupportedCount} unsupported {summary.unsupportedCount === 1 ? 'file' : 'files'}.</p>
+            )}
+            {summary.failedFiles.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void processFiles(summary.failedFiles, summary)}
+                className="rounded-lg bg-black/5 px-3 py-2 font-semibold hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15"
+              >
+                Retry failed files
+              </button>
+            )}
+            {!summary.imported.length && !summary.skippedDuplicates.length &&
+              !summary.failedFiles.length && !summary.unsupportedCount && <p>No files found.</p>}
           </div>
         )}
       </div>
