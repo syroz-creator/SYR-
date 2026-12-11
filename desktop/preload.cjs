@@ -8,3 +8,10 @@ contextBridge.exposeInMainWorld('syroDesktop', {
   verifyPassword: (password) => ipcRenderer.invoke('account:verify-password', password),
   signOut: () => ipcRenderer.invoke('account:sign-out'),
 });
+
+contextBridge.exposeInMainWorld('syroLibraryBackup', {
+  start: () => ipcRenderer.invoke('backup:start'),
+  write: (name, bytes, firstChunk) => ipcRenderer.invoke('backup:write', name, bytes, firstChunk),
+  finish: () => ipcRenderer.invoke('backup:finish'),
+  cancel: () => ipcRenderer.invoke('backup:cancel'),
+});

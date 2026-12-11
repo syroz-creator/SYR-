@@ -18,6 +18,14 @@ Create a local account on first launch, then choose **Import music** from the li
 
 Electron uses its platform-specific user-data directory for account records and the per-account Chromium partition for IndexedDB. Each device stores its own playlists, preferences, and imported media. The default Electron profile lives under `%APPDATA%` on Windows and `~/Library/Application Support/` on macOS.
 
+## Move your library between computers
+
+1. In the desktop app, open **Settings → Storage, Backup & Data → Export Library** and choose where to save the backup folder.
+2. Copy the entire `SYRO Library …` folder to your other computer. Keep `manifest.json` and the `media` folder together.
+3. Sign in to a local account on the other computer and choose **Settings → Storage, Backup & Data → Import Library**. Select the copied folder.
+
+The backup includes the original audio and video files, playlists and their track order, favorites, artwork, edited metadata, lyrics, listening history, and Settings preferences. Sign-in credentials and Cloud Sync sessions stay on each device. Import checks the media files before saving and matches duplicates by file content. Backup metadata and settings take effect, and favorites from either library are kept. Use **Restore JSON Backup** for backups created with earlier versions.
+
 ## Develop and test
 
 ```sh

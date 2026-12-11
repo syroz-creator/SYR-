@@ -62,7 +62,7 @@ interface LibraryContextValue {
   settings: UserSettings;
   recentSearches: string[];
   artistPortraits: Record<string, string>;
-  refreshLibrary: () => Promise<void>;
+  refreshLibrary: (options?: { showLoading?: boolean }) => Promise<void>;
   importAudioFiles: (files: File[], allowDuplicates?: boolean, onProgress?: (processed: number) => void) => Promise<ImportSummary>;
   updateTrackMetadata: (trackId: string, patch: Partial<Track>) => Promise<void>;
   toggleLikeTrack: (trackId: string) => Promise<void>;
@@ -153,8 +153,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     root.style.setProperty('--accent-contrast', getContrastTextForHex(nextSettings.accentColor));
   }, []);
 
-  const refreshLibrary = useCallback(async () => {
-    setIsLoading(true);
+  const refreshLibrary = useCallback(async ({ showLoading = true } = {}) => {
+    if (showLoading) setIsLoading(true);
     try {
       await removeStarterLibrary();
       const [loadedTracks, loadedPlaylists, loadedHistory, loadedSettings, loadedSearches, loadedPortraits, cachedThumbnails] =
@@ -179,7 +179,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setArtistPortraits(loadedPortraits);
       applyThemeAndAccent(loadedSettings);
     } finally {
-      setIsLoading(false);
+      if (showLoading) setIsLoading(false);
     }
   }, [applyThemeAndAccent]);
 

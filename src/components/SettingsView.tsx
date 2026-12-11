@@ -17,6 +17,7 @@ import {
 } from '../types/music';
 import { ACCENT_SWATCHES, EQ_PRESETS, exportPlaylistM3U, formatBytes, parseM3UPlaylist } from '../utils/musicMath';
 import type { LibraryBackupPayload } from '../utils/db';
+import { exportPortableLibrary, importPortableLibrary } from '../utils/libraryBackup';
 
 export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }) => {
   const {
@@ -29,6 +30,8 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
     clearListeningHistory,
     exportBackup,
     restoreBackup,
+    refreshLibrary,
+    isLoading,
     createPlaylist,
     fetchStorageStats,
   } = useLibrary();
@@ -43,13 +46,50 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
   } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+  const [transferringLibrary, setTransferringLibrary] = useState(false);
 
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const playlistImportRef = useRef<HTMLInputElement>(null);
+  const libraryTransfer = useRef(false);
+  const backupWriter = window.syroLibraryBackup;
 
   useEffect(() => {
     void fetchStorageStats().then(setStorageInfo);
   }, [fetchStorageStats, tracks.length, playlists.length]);
+
+  const transferLibrary = async (action: () => Promise<void>) => {
+    if (libraryTransfer.current) return;
+    libraryTransfer.current = true;
+    setTransferringLibrary(true);
+    try {
+      await action();
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : 'Could not transfer the library.');
+    } finally {
+      libraryTransfer.current = false;
+      setTransferringLibrary(false);
+    }
+  };
+
+  const handleExportLibrary = () => transferLibrary(async () => {
+    if (!backupWriter) return;
+    setStatusMessage('Choose where to save your library backup.');
+    const result = await exportPortableLibrary(backupWriter, setStatusMessage);
+    setStatusMessage(result ? `Exported ${result.tracks} tracks and ${result.playlists} playlists to ${result.folder}.` : null);
+  });
+
+  const handleImportLibrary = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = '';
+    if (!files.length) return;
+    void transferLibrary(async () => {
+      setStatusMessage('Reading your library backup…');
+      const result = await importPortableLibrary(files, setStatusMessage);
+      await refreshLibrary({ showLoading: false });
+      setStatusMessage(`Imported ${result.added} new tracks and ${result.playlists} playlists. Merged ${result.matched} matching tracks.`);
+    });
+  };
 
   const handleExportBackup = async () => {
     setStatusMessage('Preparing full library backup...');
@@ -464,20 +504,39 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
         <div className="flex flex-wrap gap-3">
           <button
             type="button"
-            onClick={() => void handleExportBackup()}
+            onClick={() => void (backupWriter ? handleExportLibrary() : handleExportBackup())}
+            disabled={transferringLibrary || isLoading}
             className="px-4 py-2.5 rounded-xl text-xs font-medium bg-black/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-white flex items-center gap-2"
           >
             <Download size={14} />
-            <span>Export Full Library Backup</span>
+            <span>{backupWriter ? 'Export Library' : 'Export JSON Backup'}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            disabled={transferringLibrary || isLoading}
+            className="px-4 py-2.5 rounded-xl text-xs font-medium bg-black/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-white flex items-center gap-2"
+          >
+            <Upload size={14} />
+            <span>Import Library</span>
+          </button>
+          <input
+            ref={folderInputRef}
+            type="file"
+            multiple
+            {...{ webkitdirectory: '' }}
+            onChange={handleImportLibrary}
+            className="hidden"
+          />
 
           <button
             type="button"
             onClick={() => backupInputRef.current?.click()}
+            disabled={transferringLibrary || isLoading}
             className="px-4 py-2.5 rounded-xl text-xs font-medium bg-black/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-white flex items-center gap-2"
           >
             <Upload size={14} />
-            <span>Restore Library Backup</span>
+            <span>Restore JSON Backup</span>
           </button>
           <input
             ref={backupInputRef}

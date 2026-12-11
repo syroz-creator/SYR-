@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { promisify } = require('node:util');
+const { registerLibraryBackup } = require('./libraryBackup.cjs');
 
 const deriveKey = promisify(scrypt);
 const origin = 'syro://app';
@@ -190,6 +191,11 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(async () => {
     if (process.platform === 'win32') app.setAppUserModelId('app.syro.music');
+    registerLibraryBackup((event) => {
+      checkSender(event);
+      if (!activeAccount || switchingAccount) throw new Error('Sign in to export your library.');
+      return window;
+    });
     ipcMain.handle('account:name', (event) => {
       checkSender(event);
       return activeAccount?.name ?? null;

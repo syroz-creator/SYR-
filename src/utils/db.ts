@@ -4,6 +4,7 @@ import type {
   Track,
   UserSettings,
 } from '../types/music';
+import { mergeBackup, type BackupMedium } from './libraryMerge';
 
 const DB_NAME = 'syro_music_db';
 const DB_VERSION = 1;
@@ -192,14 +193,17 @@ export async function saveVideoThumbnail(blobId: string, value: VideoThumbnail):
   await putInStore(STORE_META, { key: VIDEO_THUMBNAIL_PREFIX + blobId, value });
 }
 
-export async function loadSettings(): Promise<UserSettings> {
-  const saved = await getMeta<UserSettings>('settings');
+function normalizeSettings(saved?: UserSettings | null): UserSettings {
   if (!saved) return DEFAULT_SETTINGS;
   const settings = { ...DEFAULT_SETTINGS, ...saved };
   if (!saved.accentCustomized && saved.accentColor?.toLowerCase() === '#a587ff') {
     settings.accentColor = DEFAULT_SETTINGS.accentColor;
   }
   return settings;
+}
+
+export async function loadSettings(): Promise<UserSettings> {
+  return normalizeSettings(await getMeta<UserSettings>('settings'));
 }
 
 export async function saveSettings(settings: UserSettings): Promise<void> {
@@ -458,4 +462,106 @@ export async function importLibraryBackup(payload: LibraryBackupPayload): Promis
     tracksRestored: payload.tracks.length,
     playlistsRestored: payload.playlists?.length ?? 0,
   };
+}
+
+export interface PortableLibrarySnapshot extends LibrarySnapshot {
+  videoThumbnails: Record<string, VideoThumbnail>;
+}
+
+function readRequest<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function libraryTransaction<T>(mode: IDBTransactionMode, run: (tx: IDBTransaction) => Promise<T>): Promise<T> {
+  const db = await openDatabase();
+  try {
+    const tx = db.transaction([STORE_TRACKS, STORE_AUDIO, STORE_PLAYLISTS, STORE_HISTORY, STORE_META], mode);
+    const done = new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('The library operation was interrupted.'));
+    });
+    try {
+      const [result] = await Promise.all([run(tx), done]);
+      return result;
+    } catch (error) {
+      try { tx.abort(); } catch { /* The transaction already ended. */ }
+      await done.catch(() => {});
+      throw error;
+    }
+  } finally {
+    db.close();
+  }
+}
+
+export async function readPortableLibrary() {
+  return libraryTransaction('readonly', async (tx) => {
+    const [tracks, playlists, history, meta, audio] = await Promise.all([
+      readRequest<Track[]>(tx.objectStore(STORE_TRACKS).getAll()),
+      readRequest<Playlist[]>(tx.objectStore(STORE_PLAYLISTS).getAll()),
+      readRequest<ListeningEvent[]>(tx.objectStore(STORE_HISTORY).getAll()),
+      readRequest<{ key: string; value: unknown }[]>(tx.objectStore(STORE_META).getAll()),
+      readRequest<{ id: string; blob: Blob }[]>(tx.objectStore(STORE_AUDIO).getAll()),
+    ]);
+    const settings = new Map(meta.map(({ key, value }) => [key, value]));
+    const videoThumbnails = Object.fromEntries(tracks.flatMap(({ audioBlobId }) => {
+      const thumbnail = settings.get(VIDEO_THUMBNAIL_PREFIX + audioBlobId) as VideoThumbnail | undefined;
+      return thumbnail ? [[audioBlobId, thumbnail]] : [];
+    }));
+    const library: PortableLibrarySnapshot = {
+      version: 1,
+      exportedAt: Date.now(),
+      tracks,
+      playlists,
+      history,
+      settings: normalizeSettings(settings.get('settings') as UserSettings | undefined),
+      artistPortraits: (settings.get('artistPortraits') as Record<string, string> | undefined) ?? {},
+      recentSearches: (settings.get('recentSearches') as string[] | undefined) ?? [],
+      videoThumbnails,
+    };
+    return { library, media: new Map(audio.map(({ id, blob }) => [id, blob])) };
+  });
+}
+
+export async function commitPortableLibrary(
+  backup: PortableLibrarySnapshot,
+  incomingMedia: ReadonlyMap<string, BackupMedium>,
+  expectedTracks: ReadonlyMap<string, string>,
+  destinationHashes: ReadonlyMap<string, string>,
+) {
+  return libraryTransaction('readwrite', async (tx) => {
+    const tracks = tx.objectStore(STORE_TRACKS);
+    const audio = tx.objectStore(STORE_AUDIO);
+    const playlists = tx.objectStore(STORE_PLAYLISTS);
+    const history = tx.objectStore(STORE_HISTORY);
+    const meta = tx.objectStore(STORE_META);
+    const [currentTracks, currentPlaylists, audioKeys, artistPortraits] = await Promise.all([
+      readRequest<Track[]>(tracks.getAll()),
+      readRequest<Playlist[]>(playlists.getAll()),
+      readRequest(audio.getAllKeys()),
+      readRequest<{ value: Record<string, string> } | undefined>(meta.get('artistPortraits')),
+    ]);
+    if (expectedTracks.size !== currentTracks.length || currentTracks.some((track) => expectedTracks.get(track.id) !== track.audioBlobId)) {
+      throw new Error('Your library changed during import. Please select the backup folder again.');
+    }
+
+    const merged = mergeBackup(
+      { tracks: currentTracks, playlists: currentPlaylists, audioIds: new Set(audioKeys.map(String)) },
+      backup,
+      incomingMedia,
+      destinationHashes,
+    );
+    for (const track of merged.tracks.values()) tracks.put(track);
+    for (const [id, blob] of merged.audio) audio.put({ id, blob });
+    for (const playlist of merged.playlists) playlists.put(playlist);
+    for (const event of merged.history) history.put(event);
+    for (const [id, value] of merged.thumbnails) meta.put({ key: VIDEO_THUMBNAIL_PREFIX + id, value });
+    meta.put({ key: 'artistPortraits', value: { ...artistPortraits?.value, ...backup.artistPortraits } });
+    meta.put({ key: 'recentSearches', value: backup.recentSearches ?? [] });
+    meta.put({ key: 'settings', value: normalizeSettings(backup.settings) });
+
+    return { added: merged.audio.size, matched: merged.duplicates, playlists: merged.playlists.length };
+  });
 }
