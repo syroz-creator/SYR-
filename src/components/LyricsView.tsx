@@ -1,5 +1,5 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { LocateFixed } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { findActiveLyricIndex, parseLrcLyrics } from '../utils/audioTags';
 
@@ -9,7 +9,7 @@ interface LyricsViewProps {
 }
 
 const FOLLOW_DELAY_MS = 6000;
-const ACTIVE_LINE_POSITION = 0.475;
+const ACTIVE_LINE_OFFSET = 48;
 const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
 
 export const LyricsView: React.FC<LyricsViewProps> = ({ lyricsText, onOpenLyricsEditor }) => {
@@ -22,6 +22,7 @@ export const LyricsView: React.FC<LyricsViewProps> = ({ lyricsText, onOpenLyrics
   const activeLineRef = useRef<HTMLLIElement>(null);
   const resumeTimer = useRef<number | undefined>(undefined);
   const [following, setFollowing] = useState(true);
+  const [showSync, setShowSync] = useState(false);
 
   const alignActiveLine = useCallback((behavior: ScrollBehavior) => {
     const viewport = viewportRef.current;
@@ -30,12 +31,23 @@ export const LyricsView: React.FC<LyricsViewProps> = ({ lyricsText, onOpenLyrics
     const line = activeLineRef.current;
     const top = line
       ? viewport.scrollTop + line.getBoundingClientRect().top
-        - viewport.getBoundingClientRect().top - viewport.clientHeight * ACTIVE_LINE_POSITION
+        - viewport.getBoundingClientRect().top - ACTIVE_LINE_OFFSET
       : 0;
     const reduceMotion = document.documentElement.classList.contains('syro-reduced-motion')
       || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     viewport.scrollTo({ top, behavior: reduceMotion ? 'instant' : behavior });
   }, []);
+
+  const updateSyncVisibility = useCallback(() => {
+    const viewport = viewportRef.current;
+    const line = activeLineRef.current;
+    const bounds = viewport?.getBoundingClientRect();
+    const lyric = line?.getBoundingClientRect();
+    const outside = !!bounds && !!lyric && (lyric.bottom <= bounds.top || lyric.top >= bounds.bottom);
+
+    // Keep the control visible during the return scroll until the line re-enters the viewport.
+    setShowSync((shown) => outside && (!following || shown));
+  }, [following]);
 
   const resumeFollowing = () => {
     window.clearTimeout(resumeTimer.current);
@@ -65,6 +77,10 @@ export const LyricsView: React.FC<LyricsViewProps> = ({ lyricsText, onOpenLyrics
   }, [activeIndex, lines, following, synchronized, alignActiveLine]);
 
   useLayoutEffect(() => {
+    updateSyncVisibility();
+  }, [activeIndex, lines, updateSyncVisibility]);
+
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const list = linesRef.current;
     if (!viewport || !list || !synchronized) return;
@@ -82,11 +98,12 @@ export const LyricsView: React.FC<LyricsViewProps> = ({ lyricsText, onOpenLyrics
       previousHeight = height;
       previousListHeight = listHeight;
       if (changed && resumeTimer.current === undefined) alignActiveLine('instant');
+      updateSyncVisibility();
     });
     observer.observe(viewport);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [synchronized, alignActiveLine]);
+  }, [synchronized, alignActiveLine, updateSyncVisibility]);
 
   useLayoutEffect(() => () => window.clearTimeout(resumeTimer.current), []);
 
@@ -100,7 +117,7 @@ export const LyricsView: React.FC<LyricsViewProps> = ({ lyricsText, onOpenLyrics
   }
 
   return (
-    <section className="syro-lyrics" aria-label="Lyrics" style={{ '--lyric-position': `${ACTIVE_LINE_POSITION * 100}cqh` } as React.CSSProperties}>
+    <section className="syro-lyrics" aria-label="Lyrics" style={{ '--lyric-offset': `${ACTIVE_LINE_OFFSET}px` } as React.CSSProperties}>
       <div
         ref={viewportRef}
         className="syro-lyrics-scroll"
@@ -113,6 +130,7 @@ export const LyricsView: React.FC<LyricsViewProps> = ({ lyricsText, onOpenLyrics
         onTouchMove={suspendFollowing}
         onScroll={() => {
           if (resumeTimer.current !== undefined) scheduleResume();
+          updateSyncVisibility();
         }}
         onKeyDown={(event) => {
           if (SCROLL_KEYS.includes(event.key)) suspendFollowing();
@@ -149,17 +167,21 @@ export const LyricsView: React.FC<LyricsViewProps> = ({ lyricsText, onOpenLyrics
           })}
         </ol>
       </div>
-      {synchronized && !following && (
+      {synchronized && (
         <button
           type="button"
-          className="syro-lyrics-return"
+          className="syro-lyrics-sync"
+          data-visible={showSync}
+          aria-hidden={!showSync}
+          tabIndex={showSync ? 0 : -1}
           onClick={() => {
             viewportRef.current?.focus({ preventScroll: true });
+            if (following) alignActiveLine('smooth');
             resumeFollowing();
           }}
         >
-          <LocateFixed size={16} aria-hidden="true" />
-          Return to current line
+          <RefreshCw size={13} aria-hidden="true" />
+          Sync
         </button>
       )}
     </section>

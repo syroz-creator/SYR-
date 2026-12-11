@@ -792,7 +792,7 @@ input[type='range'].syro-range::-moz-range-thumb {
   overflow-anchor: none;
   overscroll-behavior-y: contain;
   scrollbar-width: none;
-  --fade-size: clamp(22px, 7cqh, 64px);
+  --fade-size: clamp(16px, 5cqh, 40px);
   mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-size), #000 calc(100% - var(--fade-size)), transparent);
 }
 
@@ -802,12 +802,12 @@ input[type='range'].syro-range::-moz-range-thumb {
   display: grid;
   gap: clamp(24px, 2.1vw, 32px);
   margin: 0;
-  padding: clamp(32px, 9cqh, 96px) var(--lyrics-gutter);
+  padding: var(--lyric-offset) var(--lyrics-gutter);
   list-style: none;
 }
 
 .syro-lyric-lines[data-synchronized="true"] {
-  padding-block: var(--lyric-position) calc(100cqh - var(--lyric-position));
+  padding-block-end: max(var(--lyric-offset), calc(100cqh - var(--lyric-offset)));
 }
 
 .syro-lyric-line {
@@ -856,7 +856,7 @@ input[type='range'].syro-range::-moz-range-thumb {
 }
 
 .syro-lyrics-empty button,
-.syro-lyrics-return {
+.syro-lyrics-sync {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -869,15 +869,27 @@ input[type='range'].syro-range::-moz-range-thumb {
   transition: background-color 180ms ease;
 }
 
-.syro-lyrics-return {
+.syro-lyrics-sync {
   position: absolute;
   inset-inline-end: clamp(16px, 3vw, 44px);
-  inset-block-end: 16px;
+  inset-block-end: 12px;
+  gap: 6px;
+  padding: 6px 11px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 180ms ease, visibility 180ms, background-color 180ms ease;
   box-shadow: 0 3px 12px rgb(0 0 0 / 20%);
 }
 
+.syro-lyrics-sync[data-visible="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
 .syro-lyrics-empty button:hover,
-.syro-lyrics-return:hover { background: #dce2eb; }
+.syro-lyrics-sync:hover { background: #dce2eb; }
 
 .syro-lyrics :focus-visible,
 .syro-lyrics-empty :focus-visible {
