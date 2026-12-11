@@ -71,7 +71,7 @@
         "zip"
       ],
       "category": "public.app-category.music",
-      "icon": "public/syro-icon.png",
+      "icon": "public/syro-icon.svg",
       "artifactName": "SYRO-${version}-mac-${arch}.${ext}"
     }
   },
