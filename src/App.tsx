@@ -32,6 +32,7 @@ import { QueueDrawer } from './components/QueueDrawer';
 import { FullScreenPlayer } from './components/FullScreenPlayer';
 import { PlaybackMenu } from './components/PlaybackMenu';
 import { SyroLogo } from './components/SyroLogo';
+import { Mobile } from './mobile/Mobile';
 
 interface AppProps {
   accountName?: string;
@@ -457,10 +458,18 @@ const AppShell: React.FC<AppProps> = ({ accountName, onSignOut, iphone }) => {
 };
 
 export default function App(props: AppProps) {
+  const [compact, setCompact] = useState(() => matchMedia('(max-width: 767px)').matches);
+  useEffect(() => {
+    const query = matchMedia('(max-width: 767px)');
+    const resize = () => setCompact(query.matches);
+    query.addEventListener('change', resize);
+    return () => query.removeEventListener('change', resize);
+  }, []);
+  const mobile = !window.syroDesktop && (props.iphone || compact || location.pathname === '/mobile');
   return (
     <LibraryProvider>
       <PlayerProvider>
-        <AppShell {...props} />
+        {mobile ? <Mobile {...props} /> : <AppShell {...props} />}
       </PlayerProvider>
     </LibraryProvider>
   );
