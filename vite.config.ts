@@ -30,10 +30,13 @@ export default defineConfig(() => {
           fs.mkdirSync(iphoneDir, { recursive: true });
           const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8')
             .replace('/manifest.webmanifest', '/iphone/manifest.webmanifest')
+            .replace(/<link rel="(?:apple-touch-icon|icon)"[^>]*>/g, (tag) => tag.includes('apple-touch-icon')
+              ? '<link rel="apple-touch-icon" href="/iphone/syro-waves.png" />'
+              : '<link rel="icon" type="image/png" href="/iphone/syro-waves.png" />')
             .replace('</head>', '  <meta name="apple-mobile-web-app-capable" content="yes" />\n  </head>');
           fs.writeFileSync(path.join(iphoneDir, 'index.html'), html);
 
-          const assetUrls = ['/iphone/', '/iphone/manifest.webmanifest', '/syro-icon.png', '/syro-icon.svg'];
+          const assetUrls = ['/iphone/', '/iphone/manifest.webmanifest', '/iphone/syro-waves.png', '/syro-icon.png', '/syro-icon.svg'];
           for (const directory of ['assets', 'src/assets/images']) {
             const assetDir = path.join(distDir, directory);
             if (fs.existsSync(assetDir)) {
