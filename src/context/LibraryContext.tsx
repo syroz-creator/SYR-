@@ -1,4 +1,3 @@
-import * as cloud from '../cloud';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type {
   EQPresetId,
@@ -171,7 +170,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       setTracks(loadedTracks.sort((a, b) => b.addedAt - a.addedAt));
       setVideoThumbnails(cachedThumbnails);
-      setLegacyVideos(cloud.account?[]:loadedTracks.filter((track) => track.format === 'MP4'
+      setLegacyVideos(loadedTracks.filter((track) => track.format === 'MP4'
         && track.videoThumbnail === undefined && !cachedThumbnails[track.audioBlobId]));
       setPlaylists(loadedPlaylists.sort((a, b) => b.updatedAt - a.updatedAt));
       setHistory(loadedHistory.sort((a, b) => b.playedAt - a.playedAt));
@@ -185,8 +184,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [applyThemeAndAccent]);
 
   useEffect(() => {
-    void refreshLibrary().catch(cloud.report);
-    if(cloud.account){const reload=()=>void refreshLibrary({showLoading:false}).catch(cloud.report);window.addEventListener("focus",reload);return ()=>window.removeEventListener("focus",reload)}
+    void refreshLibrary();
   }, [refreshLibrary]);
 
   useEffect(() => {
@@ -291,8 +289,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
           await saveImportedTrack(newTrack, file);
           existingFingerprints.add(fingerprint);
           imported.push(newTrack);
-        } catch (error) {
-          if(cloud.account)cloud.report(error);
+        } catch {
           failedFiles.push(file);
         } finally {
           onProgress?.(++processed);
@@ -309,7 +306,6 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const updateTrackMetadata = useCallback(async (trackId: string, patch: Partial<Track>) => {
-    if(cloud.account){if(!cloud.owner)throw Error("Forbidden");const track=tracks.find(t=>t.id===trackId)??(await cloud.media("list")).find((e:{id:string})=>e.id===trackId)?.metadata;if(!track)throw Error("Missing track");await cloud.media("edit",{id:trackId,tags:await cloud.tags({...track,...patch})})}
     setTracks((prev) =>
       prev.map((t) => {
         if (t.id !== trackId) return t;
@@ -318,7 +314,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return updated;
       }),
     );
-  }, [tracks]);
+  }, []);
 
   const toggleLikeTrack = useCallback(async (trackId: string) => {
     setTracks((prev) =>

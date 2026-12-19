@@ -528,7 +528,7 @@ html:not(.dark) .phone {
 .phone .playing .stage:not(:has(.syro-lyrics)) {
   touch-action: pan-y;
 }
-@media (orientation: landscape) and (max-height: 520px) {
+@media (orientation: landscape) and (max-height: 520px), (min-width: 900px) {
   .phone .playing {
     display: grid;
     grid-template-columns: 44% 1fr;
@@ -555,3 +555,31 @@ html:not(.dark) .phone {
     font-size: 18px;
   }
 }
+
+.phone .pc-import, .phone .dock .pc-only { display: none; }
+.phone[data-desktop="true"] { --top: 34px; }
+.phone[data-desktop="true"]::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: 32px; z-index: 10;
+  -webkit-app-region: drag;
+}
+@media (min-width: 800px) {
+  .phone { --side: clamp(22px, 3vw, 62px); }
+  .phone .dock .pc-only, .phone .pc-import { display: flex; }
+  .phone .pc-import { margin-left: auto; }
+  .phone .mini input { width: 106px; margin-right: 14px; }
+  .phone .recent { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .phone .rail button { flex-basis: clamp(148px,14vw,218px); }
+  .phone :is(main,.rail,.playing,dialog) { scrollbar-width: thin; scrollbar-color: #8886 transparent; }
+  .phone :is(main,.rail,.playing,dialog)::-webkit-scrollbar { display:block; width:7px; height:7px; }
+  .phone ::-webkit-scrollbar-thumb { background:#8886; border-radius:10px; }
+  .phone nav { max-width: 880px; margin: auto; }
+  .phone nav button { flex-direction: row; gap:9px; font-size:14px; height:46px; }
+  .phone .dock { padding-inline:var(--side); }
+  .phone .mini { padding-block:6px; border-radius:12px; }
+  .phone .mini button:hover, .phone nav button:hover,.phone .song:hover { background:#8882; border-radius:10px; }
+  .phone dialog { margin:auto; border-radius:20px; }
+  .phone .playing { column-gap:4vw; }
+  .phone .playing .stage { max-height: 74vh; }
+}
+
+.dark .phone main[data-home="true"] { background: linear-gradient(#123c24, var(--base) 310px); }

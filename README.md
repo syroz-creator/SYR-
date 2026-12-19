@@ -1,39 +1,3 @@
-# SYRO 3 cloud integration
-
-The existing Render static site serves /iphone/. Both public Vite settings in
-.env.example are required for cloud mode. Without them the existing local
-players and account flow remain active. Cloud mode uses the mobile interface
-on all screen sizes. Keep the existing static service. The legacy render.yaml
-describes a separate disk-backed service and must not be applied for this setup.
-
-The SQL migration in supabase/migrations creates the catalog, private account
-records, reservation and request controls. The media Edge Function verifies
-Supabase access tokens with Auth before any privileged action. Keep gateway verification and email confirmation enabled. The sole verified
-owner address is stored in SYRO_OWNER_EMAIL in Edge secrets. Browser uploads
-use short-lived signed Supabase TUS tickets for the private syro-media bucket.
-The 50 MB object limit applies before upload.
-The Windows beta includes local library access from the cloud login screen.
-
-Owners use Settings to import device data or a verified SYRO backup folder.
-Review rights before publishing. Repeat an interrupted import with the same
-files to resume existing TUS uploads. Delete stale drafts to release
-reservations. Media is stored in original quality, artwork as JPEG previews.
-Catalog edits and private records refresh on focus. Concurrent edits to a
-single private record use last write wins.
-
-Reservations allow 900 million bytes including 200 KB per cover. The database
-write guard starts at 450 MB. The function admits 90 calls per user per minute
-and 150,000 monthly across users. These counters exclude direct database
-traffic, unauthenticated invocations and repeated storage requests. Provider
-metering is required before activation. There is no guaranteed spending cap.
-Existing bucket data outside this catalog is not counted. Signed URLs may
-remain usable until expiry after unpublishing.
-
-Run npm test, npm run lint, npm run build and npm run test:cloud (Chrome).
-The cloud tests use disposable PostgreSQL and simulated HTTP responses.
-Deno checks supabase/functions/media/index.ts separately. Provider acceptance,
-actual migration, device playback and usage verification remain outstanding.
-
 # SYRO
 
 SYRO is a local-first music player for Windows and macOS. Import your own audio and MP4 music videos, build playlists, edit metadata and lyrics, and customize playback with an equalizer and crossfade.
@@ -50,17 +14,17 @@ npm ci
 npm run desktop
 ```
 
-Create a local account on first launch, then choose **Import music** from the library or profile menu. You can also drop files onto the app. The account and imported library are stored on the device. Cloning the repository retrieves the source code. Import your media on the new device, or use the existing Cloud Sync flow if you have configured it.
+Sign in with your original local SYRO username to open your existing library. New accounts start empty. Import music from Home or Your Library, or drop files onto the app. Playback and account data stay on this device. The browser and desktop app have separate libraries.
 
 Electron uses its platform-specific user-data directory for account records and the per-account Chromium partition for IndexedDB. Each device stores its own playlists, preferences, and imported media. The default Electron profile lives under `%APPDATA%` on Windows and `~/Library/Application Support/` on macOS.
 
 ## Move your library between computers
 
-1. In the desktop app, open **Settings → Storage, Backup & Data → Export Library** and choose where to save the backup folder.
+1. In the desktop app, open **Settings / Local library / Export library** and choose where to save the backup folder.
 2. Copy the entire `SYRO Library …` folder to your other computer. Keep `manifest.json` and the `media` folder together.
-3. Sign in to a local account on the other computer and choose **Settings → Storage, Backup & Data → Import Library**. Select the copied folder.
+3. Sign in to a local account on the other computer and choose **Settings / Local library / Import backup folder**. Select the copied folder.
 
-The backup includes the original audio and video files, playlists and their track order, favorites, artwork, edited metadata, lyrics, listening history, and Settings preferences. Sign-in credentials and Cloud Sync sessions stay on each device. Import checks the media files before saving and matches duplicates by file content. Backup metadata and settings take effect, and favorites from either library are kept. Use **Restore JSON Backup** for backups created with earlier versions.
+The backup includes the original audio and video files, playlists and their track order, favorites, artwork, edited metadata, lyrics, listening history, and Settings preferences. Sign-in credentials stay on each device. Import checks the media files before saving and matches duplicates by file content. Backup metadata and settings take effect, and favorites from either library are kept.
 
 ## Develop and test
 

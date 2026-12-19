@@ -162,13 +162,13 @@ export class AudioEngine {
     if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => {});
   }
 
-  public async loadAndPlayBlob(blob: Blob | string, useCrossfade = false, position = 0): Promise<void> {
+  public async loadAndPlayBlob(blob: Blob, useCrossfade = false, position = 0): Promise<void> {
     this.ensureAudioGraph();
     if (this.ctx && this.ctx.state === 'suspended') {
       await this.ctx.resume().catch(() => {});
     }
 
-    const nextUrl = typeof blob === "string" ? blob : URL.createObjectURL(blob);
+    const nextUrl = URL.createObjectURL(blob);
     this.crossfadeFiredForCurrentTrack = false;
 
     const outgoing = this.getActiveDeck();

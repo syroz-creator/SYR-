@@ -1,5 +1,3 @@
-import * as cloud from '../cloud';
-import {CloudSettings} from '../CloudApp';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -54,8 +52,6 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
   const backupInputRef = useRef<HTMLInputElement>(null);
   const playlistImportRef = useRef<HTMLInputElement>(null);
   const libraryTransfer = useRef(false);
-  const tooLarge = tracks.filter(t => t.fileSize > 50000000);
-  const reserved = tracks.reduce((sum,t)=>sum+t.fileSize+200000,0);
   const backupWriter = window.syroLibraryBackup;
 
   useEffect(() => {
@@ -197,18 +193,8 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
         </div>
       )}
 
-      {cloud.account ? <CloudSettings/> : <>
-      <section className="rounded-2xl p-5 bg-white dark:bg-[var(--syro-panel)] space-y-3">
-        <h2 className="font-semibold">Supabase Free storage check</h2>
-        <p>Local mode. No files uploaded.</p>
-        {import.meta.env.VITE_SUPABASE_URL && <button className="text-emerald-400" onClick={()=>{sessionStorage.setItem('localMode','cloud');location.reload()}}>Sign in to SYRO Cloud</button>}
-        <meter className="w-full" max={900000000} value={reserved}/>
-        <p>{(reserved/1e6).toFixed(1)} MB estimated including artwork / 900 MB app limit</p>
-        {tooLarge.length>0 && <details><summary>{tooLarge.length} files exceed 50 MB each</summary>
-          {tooLarge.map(t=><p key={t.id}>{t.title} ({(t.fileSize/1e6).toFixed(2)} MB)</p>)}
-        </details>}
-      </section>
-      {accountName && <CloudSyncSettings accountName={accountName} />}</>}
+      {/* Appearance */}
+      {accountName && <CloudSyncSettings accountName={accountName} />}
 
       <section className="p-5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] space-y-6">
         <h2 className="text-lg font-bold text-zinc-900 dark:text-white">
@@ -476,7 +462,7 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
       </section>
 
       {/* Storage, Backup & Playlists */}
-      {!cloud.account && (<section className="p-5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] space-y-5">
+      <section className="p-5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] space-y-5">
         <div className="flex items-center gap-2">
           <HardDrive size={18} className="text-[var(--accent)]" />
           <h2 className="text-lg font-bold text-zinc-900 dark:text-white">
@@ -628,7 +614,7 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
             </div>
           )}
         </div>
-      </section>)}
+      </section>
     </div>
   );
 };

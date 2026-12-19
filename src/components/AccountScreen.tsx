@@ -21,7 +21,7 @@ interface AccountScreenProps {
   intro?: string;
 }
 
-export function AccountScreen({ accounts, intro = 'Your music and playlists are saved to your account on this device.' }: AccountScreenProps) {
+export function AccountScreen({ accounts, intro = 'Use your original local username and password to open your saved music on this PC.' }: AccountScreenProps) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -29,12 +29,12 @@ export function AccountScreen({ accounts, intro = 'Your music and playlists are 
   const [error, setError] = useState<string | null>(null);
 
   return (
-    <main className="relative grid min-h-screen place-items-center bg-[#090a0d] px-6 pb-6 pt-20 text-white">
+    <main className="relative grid min-h-screen place-items-center bg-[linear-gradient(#123c24,#101112_55%)] px-6 pb-6 pt-20 text-white">
       <div aria-hidden="true" className="syro-desktop-titlebar absolute top-0 h-14" data-platform={window.syroDesktop?.platform} />
       <div className="w-full max-w-sm space-y-6 rounded-3xl border border-white/10 bg-[#181818] p-8">
         <SyroLogo size="lg" />
         <div className="space-y-2">
-          <h1 className="text-2xl font-bold">{creating ? 'Create an account' : 'Sign in to SYRØ'}</h1>
+          <h1 className="text-2xl font-bold">{creating ? 'Create an account' : 'Open local library'}</h1>
           <p className="text-sm text-zinc-400">{intro}</p>
         </div>
         <form className="space-y-4" onSubmit={async (event) => {
@@ -76,7 +76,6 @@ export function AccountScreen({ accounts, intro = 'Your music and playlists are 
           {creating ? 'Back to sign in' : 'Create an account'}
         </button>}
       </div>
-    {window.syroDesktop && import.meta.env.VITE_SUPABASE_URL && <button className="text-emerald-400" onClick={()=>{sessionStorage.setItem('localMode','cloud');location.reload()}}>Back to SYRO Cloud</button>}
     </main>
   );
 }

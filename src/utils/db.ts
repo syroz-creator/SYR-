@@ -1,4 +1,3 @@
-import * as cloud from '../cloud';
 import type {
   ListeningEvent,
   Playlist,
@@ -117,7 +116,6 @@ export async function saveAudioBlob(id: string, blob: Blob): Promise<void> {
 }
 
 export async function saveImportedTrack(track: Track, blob: Blob): Promise<void> {
-  if(cloud.account) return cloud.upload(track,blob);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction([STORE_TRACKS, STORE_AUDIO], 'readwrite');
@@ -129,7 +127,6 @@ export async function saveImportedTrack(track: Track, blob: Blob): Promise<void>
 }
 
 export async function getAudioBlob(id: string): Promise<Blob | null> {
-  if(cloud.account) return null;
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_AUDIO, 'readonly');
@@ -140,49 +137,40 @@ export async function getAudioBlob(id: string): Promise<Blob | null> {
 }
 
 export async function getAllTracks(): Promise<Track[]> {
-  if(cloud.account) return cloud.catalog();
   return getAllFromStore<Track>(STORE_TRACKS);
 }
 
 export async function saveTrack(track: Track): Promise<void> {
-  if(cloud.account) return cloud.save('stats',track.id,cloud.personal(track));
   await putInStore(STORE_TRACKS, track);
 }
 
 export async function deleteTrackRecord(trackId: string, audioBlobId: string): Promise<void> {
-  if(cloud.account) return cloud.media('delete',{id:trackId});
   await deleteFromStore(STORE_TRACKS, trackId);
   await deleteFromStore(STORE_AUDIO, audioBlobId);
   await deleteFromStore(STORE_META, VIDEO_THUMBNAIL_PREFIX + audioBlobId);
 }
 
 export async function getAllPlaylists(): Promise<Playlist[]> {
-  if(cloud.account) return cloud.rows<Playlist>('playlist');
   return getAllFromStore<Playlist>(STORE_PLAYLISTS);
 }
 
 export async function savePlaylist(playlist: Playlist): Promise<void> {
-  if(cloud.account) return cloud.save('playlist',playlist.id,playlist);
   await putInStore(STORE_PLAYLISTS, playlist);
 }
 
 export async function deletePlaylistRecord(playlistId: string): Promise<void> {
-  if(cloud.account) return cloud.remove('playlist',playlistId);
   await deleteFromStore(STORE_PLAYLISTS, playlistId);
 }
 
 export async function getAllHistory(): Promise<ListeningEvent[]> {
-  if(cloud.account) return cloud.rows<ListeningEvent>('history');
   return getAllFromStore<ListeningEvent>(STORE_HISTORY);
 }
 
 export async function appendHistoryEvent(event: ListeningEvent): Promise<void> {
-  if(cloud.account) return cloud.save('history',event.id,event);
   await putInStore(STORE_HISTORY, event);
 }
 
 export async function clearAllHistory(): Promise<void> {
-  if(cloud.account) return cloud.remove('history');
   await clearStore(STORE_HISTORY);
 }
 
@@ -194,7 +182,6 @@ export interface VideoThumbnail {
 }
 
 export async function loadVideoThumbnails(): Promise<Record<string, VideoThumbnail>> {
-  if(cloud.account) return {};
   const entries = await getAllFromStore<{ key: string; value: unknown }>(STORE_META);
   return Object.fromEntries(entries.flatMap(({ key, value }) =>
     key.startsWith(VIDEO_THUMBNAIL_PREFIX) && value && typeof value === 'object' && 'useAsCover' in value
@@ -203,7 +190,6 @@ export async function loadVideoThumbnails(): Promise<Record<string, VideoThumbna
 }
 
 export async function saveVideoThumbnail(blobId: string, value: VideoThumbnail): Promise<void> {
-  if(cloud.account) return ;
   await putInStore(STORE_META, { key: VIDEO_THUMBNAIL_PREFIX + blobId, value });
 }
 
@@ -217,32 +203,26 @@ function normalizeSettings(saved?: UserSettings | null): UserSettings {
 }
 
 export async function loadSettings(): Promise<UserSettings> {
-  if(cloud.account) return normalizeSettings(await cloud.preference<UserSettings>('settings'));
   return normalizeSettings(await getMeta<UserSettings>('settings'));
 }
 
 export async function saveSettings(settings: UserSettings): Promise<void> {
-  if(cloud.account) return cloud.save('preferences','settings',settings);
   await setMeta('settings', settings);
 }
 
 export async function loadRecentSearches(): Promise<string[]> {
-  if(cloud.account) return (await cloud.preference<string[]>('searches'))??[];
   return (await getMeta<string[]>('recentSearches')) ?? [];
 }
 
 export async function saveRecentSearches(searches: string[]): Promise<void> {
-  if(cloud.account) return cloud.save('preferences','searches',searches);
   await setMeta('recentSearches', searches.slice(0, 8));
 }
 
 export async function loadArtistPortraits(): Promise<Record<string, string>> {
-  if(cloud.account) return {};
   return (await getMeta<Record<string, string>>('artistPortraits')) ?? {};
 }
 
 export async function saveArtistPortraits(map: Record<string, string>): Promise<void> {
-  if(cloud.account) return ;
   await setMeta('artistPortraits', map);
 }
 
@@ -291,7 +271,6 @@ const STARTER_TRACK_IDS = new Set([
 const STARTER_PLAYLIST_IDS = new Set(['pl-late-night-focus', 'pl-warm-analog']);
 
 export async function removeStarterLibrary(): Promise<void> {
-  if(cloud.account) return ;
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction([STORE_TRACKS, STORE_AUDIO, STORE_PLAYLISTS, STORE_HISTORY], 'readwrite');

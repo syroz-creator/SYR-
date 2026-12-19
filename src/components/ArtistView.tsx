@@ -1,4 +1,3 @@
-import * as cloud from '../cloud';
 import React, { useMemo, useRef } from 'react';
 import { ArrowLeft, Camera, Play, Shuffle } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
@@ -97,14 +96,14 @@ export const ArtistView: React.FC<ArtistViewProps> = ({
               className="w-36 h-36 md:w-44 md:h-44 shadow-xl"
               rounded="rounded-full"
             />
-            {!cloud.account && (<button
+            <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               aria-label={`Change photo for ${artistName}`}
               className="absolute bottom-1 right-1 w-9 h-9 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
             >
               <Camera size={16} />
-            </button>)}
+            </button>
             <input
               ref={fileInputRef}
               type="file"

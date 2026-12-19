@@ -1,6 +1,6 @@
-import * as cloud from '../cloud';
-﻿import {CloudSettings} from "../CloudApp";
-import React, { useMemo, useRef, useState, useEffect } from 'react';
+import { readAllFilesFromDataTransfer } from '../components/ImportModal';
+import { exportPortableLibrary, importPortableLibrary } from '../utils/libraryBackup';
+﻿import React, { useMemo, useRef, useState, useEffect } from 'react';
 import {
   Home,
   Search,
@@ -103,8 +103,6 @@ export function Mobile({
     [selection, select] = useState<{ id: string; index?: number }>();
   const [message, notify] = useState(''),
     [busy, setBusy] = useState(false);
-  const [saved,setSaved]=useState<string[]>([])
-  useEffect(()=>{if(cloud.account)void cloud.preference<string[]>('saved').then(v=>setSaved(v??[])).catch(cloud.report)},[])
   const input = useRef<HTMLInputElement>(null);
   const scroll = useRef(0),
     main = useRef<HTMLElement>(null);
@@ -130,8 +128,7 @@ export function Mobile({
     for (const a of albums) a.items.sort((a, b) => (a.trackNumber ?? 0) - (b.trackNumber ?? 0));
     return { added, recent, artists, albums, lists, liked, byId };
   }, [tracks, playlists, playlistCovers, artistPortraits]);
-  const listening:Group={id:'history',name:'Listening history',items:lib.history.flatMap(h=>byId.get(h.trackId)??[])}
-  const group = [...lists, ...albums, ...artists, liked,listening].find((g) => g.id === detail);
+  const group = [...lists, ...albums, ...artists, liked].find((g) => g.id === detail);
   const target = selection && byId.get(selection.id);
   const settings = detail === 'settings';
   const current = p.hasPlaybackSession ? p.currentTrack : null;
@@ -146,7 +143,7 @@ export function Mobile({
     input.current?.click();
   };
   async function load(files: File[]) {
-    if (!files.length) return;
+    if (busy || !files.length) return;
     setBusy(true);
     try {
       const result = await lib.importAudioFiles(files, false, (n) =>
@@ -189,8 +186,7 @@ export function Mobile({
     show(null);
     fn();
   };
-  const importButton = cloud.account ? (cloud.owner ?
-    <button className="pill" onClick={()=>visit('studio')}><Import size={18}/> Add songs</button> : null) : (
+  const importButton = (
     <button className="pill" disabled={busy} onClick={pick}>
       <Import size={18} />
       Import music
@@ -213,9 +209,8 @@ export function Mobile({
       <div className="vinyl">
         <Disc3 size={82} strokeWidth={1.25} />
       </div>
-      <h1>{cloud.account?"No published songs yet":"Your sound, in SYRO"}</h1>
-      {!cloud.account && <p>Bring your songs and music videos together. Listen right from this device.</p>}
-      {cloud.owner && <p>Use Add songs to upload files or import your local library.</p>}
+      <h1>Your sound, in SYRO</h1>
+      <p>Bring your songs and music videos together. Listen right from this device.</p>
       {importButton}
     </div>
   );
@@ -268,7 +263,6 @@ export function Mobile({
   const matches = (v: string) => v.toLowerCase().includes(query.trim().toLowerCase());
   const page = useMemo(() => {
     if (lib.isLoading) return <p role="status">Loading library…</p>;
-    if (detail === 'studio' && cloud.owner) return <CloudSettings/>;
     if (settings) return <Preferences accountName={accountName} signOut={onSignOut} />;
     if (group)
       return (
@@ -277,11 +271,6 @@ export function Mobile({
             <Art group={group} />
           </div>
           <h1>{group.name}</h1>
-          {cloud.account&&!group.playlist&&!['history','liked'].includes(group.id)&&<button onClick={async()=>{
-            const next=saved.includes(group.id)?saved.filter(id=>id!==group.id):[...saved,group.id]
-            await cloud.save('preferences','saved',next)
-            setSaved(next)
-          }}>{saved.includes(group.id)?'Remove from library':'Save to library'}</button>}
           <div className="line">
             <p className="grow">
               {group.subtitle && group.subtitle + ' · '}
@@ -340,7 +329,7 @@ export function Mobile({
           <h2>{query.trim() ? 'Songs' : 'Recently added'}</h2>
           {rows(results)}
           {!results.length && (
-            <p>{tracks.length ? 'No matching songs' : 'No songs available.'}</p>
+            <p>{tracks.length ? 'No matching songs' : 'Import music to search your library.'}</p>
           )}
         </>
       );
@@ -351,7 +340,6 @@ export function Mobile({
         {!home && (
           <div className="line">
             <h1 className="grow">Your Library</h1>
-            {cloud.account && window.syroDesktop && <button className="pill" onClick={()=>{sessionStorage.setItem('localMode','1');location.reload()}}>Local library</button>}
             {importButton}
           </div>
         )}
@@ -366,6 +354,7 @@ export function Mobile({
               {f}
             </button>
           ))}
+          {home && tracks.length > 0 && <div className="pc-import">{importButton}</div>}
         </div>
         {filter === 'Playlists' ? (
           <>
@@ -399,10 +388,6 @@ export function Mobile({
                 Liked songs · {liked.items.length}
               </button>
             )}
-            {!home&&cloud.account&&<>
-            <button className="line" onClick={()=>visit("history")}>Listening history</button>
-            {cards([...artists,...albums].filter(g=>saved.includes(g.id)),'Saved albums and artists')}
-            </>}
             {cards(lists, 'Your playlists')}
             {!tracks.length ? (
               banner
@@ -440,15 +425,22 @@ export function Mobile({
         )}
       </>
     );
-  }, [saved, lib, detail, tab, filter, query, current?.id, p.playCollection, busy, accountName, onSignOut]);
+  }, [lib, detail, tab, filter, query, current?.id, p.playCollection, busy, accountName, onSignOut]);
   const drag = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (sheet && sheet !== 'Edit') dialog.current?.showModal();
   }, [sheet]);
   return (
-    <div className="phone" style={{ '--tint': color } as React.CSSProperties}>
-      {!cloud.account && <input
+    <div className="phone" data-desktop={!!window.syroDesktop}
+      onDragOver={e=>{if(e.dataTransfer.types.includes('Files')) e.preventDefault()}}
+      onDrop={e=>{
+        if(!e.dataTransfer.types.includes('Files'))return;
+        e.preventDefault();
+        if(!busy && !sheet) void readAllFilesFromDataTransfer(e.dataTransfer).then(load).catch(()=>notify('Could not read these files.'));
+      }}
+      style={{ '--tint': color } as React.CSSProperties}>
+      <input
         hidden
         ref={input}
         type="file"
@@ -458,8 +450,9 @@ export function Mobile({
           void load(Array.from(e.target.files || []));
           e.target.value = '';
         }}
-      />}
+      />
       <main
+        data-home={tab === 'Home' && !detail}
         ref={main}
         key={detail || tab}
         data-playing={!!current}
@@ -530,11 +523,10 @@ export function Mobile({
               {sheet === 'Create' && (
                 <>
                   {create}
-                  {cloud.owner && <button className="line" onClick={action(()=>visit('studio'))}><Import/> Add songs</button>}
-                  {!cloud.account && <button className="line" disabled={busy} onClick={pick}>
+                  <button className="line" disabled={busy} onClick={pick}>
                     <Import />
                     Import music
-                  </button>}
+                  </button>
                 </>
               )}
               {(sheet === 'New playlist' || sheet === 'Rename') && (
@@ -590,14 +582,14 @@ export function Mobile({
                       Remove from playlist
                     </button>
                   )}
-                  {cloud.canEdit() && <><button className="line" onClick={() => show('Edit')}>
+                  <button className="line" onClick={() => show('Edit')}>
                     <Pencil />
                     Edit song and lyrics
                   </button>
                   <button className="line" onClick={() => show('Delete song')}>
                     <Trash2 />
                     Delete song
-                  </button></>}
+                  </button>
                 </>
               )}
               {sheet === 'Options' && !target && group?.playlist && (
@@ -726,7 +718,25 @@ function Preferences({
   accountName?: string;
   signOut?: () => void | Promise<void>;
 }) {
-  const { settings: s, updateSettings: update, setEqPreset, setEqBand } = useLibrary();
+  const [transfer,setTransfer] = useState('');
+  const [working,setWorking] = useState(false);
+  const folder=useRef<HTMLInputElement>(null);
+  async function backup(files?:File[]){
+    if(working||!window.syroLibraryBackup)return;
+    setWorking(true);
+    try{
+      if(files){
+        const result=await importPortableLibrary(files,setTransfer);
+        await refreshLibrary({showLoading:false});
+        setTransfer('Imported '+result.added+' tracks and '+result.playlists+' playlists.');
+      }else{
+        const result=await exportPortableLibrary(window.syroLibraryBackup,setTransfer);
+        setTransfer(result?'Saved '+result.tracks+' tracks to '+result.folder:'');
+      }
+    }catch(error){setTransfer(error instanceof Error?error.message:'Transfer failed')}
+    finally{setWorking(false)}
+  }
+  const { refreshLibrary, settings: s, updateSettings: update, setEqPreset, setEqBand } = useLibrary();
   return (
     <>
       <h1>Settings</h1>
@@ -790,7 +800,15 @@ function Preferences({
             />
           </label>
         ))}
-      {cloud.account && <CloudSettings/>}
+      {window.syroLibraryBackup && <>
+        <h2>Local library</h2>
+        <button disabled={working} onClick={()=>void backup()}>Export library</button>
+        <button disabled={working} onClick={()=>folder.current?.click()}>Import backup folder</button>
+        <input hidden multiple type="file" ref={folder} {...{webkitdirectory:''}} onChange={e=>{
+          const files=Array.from(e.target.files??[]); e.target.value=''; if(files.length)void backup(files);
+        }}/>
+        <output>{transfer}</output>
+      </>}
       {signOut && <button onClick={signOut}>Sign out</button>}
     </>
   );

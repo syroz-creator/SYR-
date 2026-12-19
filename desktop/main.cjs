@@ -38,7 +38,7 @@ function serveApp(request) {
 
 async function openWindow(account = null) {
   const previous = window;
-  const profile = session.fromPartition(account ? 'persist:library-' + account.id : 'persist:syro-login');
+  const profile = session.fromPartition(account ? 'persist:library-' + account.id : 'login');
   if (!profile.protocol.isProtocolHandled('syro')) profile.protocol.handle('syro', serveApp);
   const canUsePlaybackPermission = (contents, permission) =>
     contents === window?.webContents && contents.getURL() === entry &&

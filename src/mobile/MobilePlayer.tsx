@@ -1,8 +1,8 @@
-import * as cloud from '../cloud';
 ﻿import React, { useRef, useState } from 'react';
 import {
   Play,
   Pause,
+  Volume2, VolumeX,
   SkipBack,
   SkipForward,
   ChevronDown,
@@ -78,8 +78,13 @@ export function MobilePlayer({
           <span className="thumb">{art}</span>
           {text}
         </button>
+        <button className="pc-only" aria-label="Previous track" onClick={()=>p.prevTrack()}><SkipBack/></button>
         {play}
         {next}
+        <button className="pc-only" aria-label="Open lyrics" onClick={()=>{setPanel('lyrics');p.setFullScreenOpen(true)}}><Mic2/></button>
+        <button className="pc-only" aria-label="Open queue" onClick={queue}><ListMusic/></button>
+        <button className="pc-only" aria-label={p.isMuted?'Unmute':'Mute'} onClick={p.toggleMute}>{p.isMuted?<VolumeX/>:<Volume2/>}</button>
+        <input className="pc-only" aria-label="Volume" type="range" min="0" max="1" step=".01" value={p.isMuted?0:p.volume} onChange={e=>p.setVolume(+e.target.value)}/>
         <i style={{ width: Math.min(100, (p.currentTime / duration) * 100) + '%' }} />
       </div>
       {p.isFullScreenOpen && (
@@ -147,7 +152,7 @@ export function MobilePlayer({
               <Mic2 />
               Lyrics
             </button>
-            {cloud.canEdit() && panel === 'lyrics' && (
+            {panel === 'lyrics' && (
               <button aria-label="Edit lyrics" onClick={edit}>
                 <Pencil />
               </button>

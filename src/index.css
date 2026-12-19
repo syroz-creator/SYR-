@@ -605,8 +605,7 @@ input[type='range'].syro-range::-moz-range-thumb {
   scroll-behavior: auto !important;
 }
 
-.syro-home-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
-.syro-home-sections > * { min-width: 0; }
+.syro-home-sections { display: grid; gap: 24px; }
 .syro-toolbar form input:focus-visible { outline: none; }
 @container tracks (min-width: 1750px) {
   .syro-home-sections[data-expanded="false"] {
@@ -1023,16 +1022,3 @@ html:not(.dark) .syro-global-navigation .syro-global-shortcuts > button { color:
 .syro-sidebar .syro-playback-icon { color: inherit; }
 .syro-library-menu .syro-playback-menu-items { inset-inline: 0 auto; z-index: 35; }
 .syro-sidebar-entry:is(:hover, [aria-current="page"]) { background: color-mix(in srgb, currentColor 9%, transparent); }
-
-.dark .syro-main[data-cloud="home"] {
-  background: linear-gradient(180deg, #123c24, #101112 350px);
-}
-.syro-main[data-cloud="home"] .syro-collection-backdrop { animation: none; opacity: .16; transition: background .3s; }
-.syro-browse { display:flex; flex-wrap:wrap; gap:8px; }
-.syro-browse button {
-  border-radius: 999px; background: var(--syro-highlight); padding: 8px 16px;
-  font-size: 14px; font-weight: 600;
-}
-.dark .syro-browse button { background:#27272a; }
-.syro-browse button:hover { filter:brightness(1.25); }
-.syro-browse button[aria-current] { background:#1ed760; color:#071c10; }
