@@ -8,7 +8,7 @@ import type { Track } from './types/music';
 import { TrackEditModal } from './components/TrackEditModal';
 
 const auth = cloud.client?.auth!;
-const redirectTo = location.origin + location.pathname;
+const redirectTo = window.syroDesktop ? 'https://syro-music.onrender.com/iphone/' : location.origin + location.pathname;
 const panel =
   'grid gap-4 rounded-3xl bg-zinc-900 text-white p-6 [&_input]:bg-black/40 [&_input]:p-3 [&_input]:rounded-xl [&_button]:text-emerald-300';
 export function CloudApp() {
@@ -81,7 +81,7 @@ export function CloudApp() {
     <>
       {loading > 0 && (
         <div role="status" className="fixed top-2 left-2 z-[9999] rounded-full bg-black p-2 text-white">
-          Opening stream?
+          Opening stream...
         </div>
       )}
       {message && (
@@ -126,6 +126,7 @@ export function CloudApp() {
                   {m}
                 </button>
               ))}
+          {window.syroDesktop && <button type="button" onClick={()=>{sessionStorage.setItem('localMode','1');location.reload()}}>Open local library</button>}
           </form>
         </main>
       )}

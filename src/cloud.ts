@@ -134,20 +134,23 @@ export async function upload(track: Track, file: Blob, progress?: (percent: numb
       window.dispatchEvent(
         new CustomEvent('upload-progress', { detail: track.title + ' - ' + percent + '%' }),
       ));
-  const { done } = await media('reserve', { id: track.id, hash, size: file.size, tags: await tags(track) });
-  const chunk = 16 * 1024 * 1024;
-  for (let start = 0; start < file.size; start += chunk) {
-    const partNumber = start / chunk + 1;
-    if (done.includes(partNumber)) continue;
-    const { url } = await media('part', { id: track.id, partNumber });
-    await new Promise<void>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('PUT', url);
-
-      xhr.upload.onprogress = (e) => update(Math.round(((start + e.loaded) / file.size) * 100));
-      xhr.onerror = () => reject(Error('Storage unavailable'));
-      xhr.onload = () => (xhr.status === 200 ? resolve() : reject(Error('Upload failed ' + xhr.status)));
-      xhr.send(file.slice(start, start + chunk));
+  const ticket=await media('reserve',{id:track.id,hash,size:file.size,tags:await tags(track)});
+  if(!ticket.complete){
+    const {Upload}=await import('tus-js-client');
+    await new Promise<void>((resolve,reject)=>{
+      const task=new Upload(file,{
+        endpoint:url.replace('.supabase.co','.storage.supabase.co')+'/storage/v1/upload/resumable/sign',
+        headers:{'x-signature':ticket.token},
+        metadata:{bucketName:'syro-media',objectName:hash,contentType:ticket.contentType,cacheControl:'600'},
+        fingerprint:async()=>account+'-'+hash,
+        chunkSize:6*1024*1024,retryDelays:[0,2000,5000],removeFingerprintOnSuccess:true,
+        onProgress:(sent,total)=>update(Math.round(sent/total*100)),
+        onSuccess:()=>resolve(),onError:reject
+      });
+      task.findPreviousUploads().then(prior=>{
+        if(prior.length)task.resumeFromPreviousUpload(prior[0]);
+        task.start();
+      }).catch(reject);
     });
   }
   await media('finish', { id: track.id });

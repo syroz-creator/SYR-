@@ -10,7 +10,7 @@ const root = createRoot(document.getElementById('root')!);
 const accounts = window.syroDesktop;
 
 import {CloudApp} from "./CloudApp";
-if(cloud.client){root.render(<CloudApp/>)} else if (accounts) {
+if(cloud.client && !(accounts && sessionStorage.getItem("localMode"))){root.render(<CloudApp/>)} else if (accounts) {
   void accounts.accountName().then((name) => {
     root.render(name ? <App accountName={name} onSignOut={accounts.signOut} /> : <AccountScreen accounts={accounts} />);
   }).catch(() => root.render(<p role="alert" className="p-6">Could not open the account screen.</p>));

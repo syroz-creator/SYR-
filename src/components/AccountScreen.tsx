@@ -76,6 +76,7 @@ export function AccountScreen({ accounts, intro = 'Your music and playlists are 
           {creating ? 'Back to sign in' : 'Create an account'}
         </button>}
       </div>
+    {window.syroDesktop && import.meta.env.VITE_SUPABASE_URL && <button className="text-emerald-400" onClick={()=>{sessionStorage.removeItem('localMode');location.reload()}}>Back to SYRO Cloud</button>}
     </main>
   );
 }

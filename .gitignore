@@ -34,3 +34,5 @@ credentials*.json
 *.aiff
 *.ogg
 *.mp4
+
+supabase/.temp/

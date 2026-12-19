@@ -198,6 +198,7 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
       <section className="rounded-2xl p-5 bg-white dark:bg-[var(--syro-panel)] space-y-3">
         <h2 className="font-semibold">Supabase Free storage check</h2>
         <p>Local mode. No files uploaded.</p>
+        {import.meta.env.VITE_SUPABASE_URL && <button className="text-emerald-400" onClick={()=>{sessionStorage.removeItem('localMode');location.reload()}}>Sign in to SYRO Cloud</button>}
         <meter className="w-full" max={900000000} value={reserved}/>
         <p>{(reserved/1e6).toFixed(1)} MB estimated including artwork / 900 MB app limit</p>
         {tooLarge.length>0 && <details><summary>{tooLarge.length} files exceed 50 MB each</summary>

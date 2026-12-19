@@ -8,20 +8,15 @@ describes a separate disk-backed service and must not be applied for this setup.
 
 The SQL migration in supabase/migrations creates the catalog, private account
 records, reservation and request controls. The media Edge Function verifies
-Supabase access tokens with Auth before any privileged action. With modern
-asymmetric signing keys the gateway must allow the function to validate the
-token itself. Require email confirmation, restrict redirect URLs to the app,
-and bind SYRO_OWNER_UUID only to the confirmed owner's Auth UUID.
-SYRO_ORIGIN is the exact https origin with no trailing slash.
-Use the private syro-media bucket created by the storage migration.
-Set STORAGE_REGION to the project region and store the Supabase S3 access
-key and secret as STORAGE_S3_ACCESS_KEY_ID and STORAGE_S3_SECRET_ACCESS_KEY
-only in Edge Function secrets. The 50 MB object limit applies before upload.
-The Windows beta runs locally without credentials and includes a size report in Settings.
+Supabase access tokens with Auth before any privileged action. Keep gateway verification and email confirmation enabled. The sole verified
+owner address is stored in SYRO_OWNER_EMAIL in Edge secrets. Browser uploads
+use short-lived signed Supabase TUS tickets for the private syro-media bucket.
+The 50 MB object limit applies before upload.
+The Windows beta includes local library access from the cloud login screen.
 
 Owners use Settings to import device data or a verified SYRO backup folder.
 Review rights before publishing. Repeat an interrupted import with the same
-files to resume existing multipart uploads. Delete stale drafts to release
+files to resume existing TUS uploads. Delete stale drafts to release
 reservations. Media is stored in original quality, artwork as JPEG previews.
 Catalog edits and private records refresh on focus. Concurrent edits to a
 single private record use last write wins.
