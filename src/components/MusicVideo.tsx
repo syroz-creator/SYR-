@@ -1,3 +1,4 @@
+import * as cloud from '../cloud';
 ﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLibrary } from '../context/LibraryContext';
 
@@ -16,6 +17,7 @@ export function MusicVideo({ audioBlobId, title, currentTime, isPlaying, inlineB
   const videoRef = useRef<HTMLVideoElement>(null);
   const [source, setSource] = useState<{ blobId: string; url: string }>();
   const [failedBlobId, setFailedBlobId] = useState<string>();
+  const retryAt = useRef(0);
   const src = source?.blobId === audioBlobId ? source.url : undefined;
   const hasError = failedBlobId === audioBlobId;
 
@@ -25,6 +27,7 @@ export function MusicVideo({ audioBlobId, title, currentTime, isPlaying, inlineB
 
     async function loadVideo() {
       try {
+        if(cloud.account){const url=await cloud.stream(audioBlobId); if(!cancelled)setSource({blobId:audioBlobId,url});return}
         const blob = await getTrackAudioBlob(audioBlobId);
         if (cancelled) return;
         if (!blob) {
@@ -116,7 +119,12 @@ export function MusicVideo({ audioBlobId, title, currentTime, isPlaying, inlineB
           playsInline
           preload="metadata"
           onLoadedMetadata={syncTime}
-          onError={() => setFailedBlobId(audioBlobId)}
+          onError={() => {
+            if (cloud.account && Date.now() - retryAt.current > 30000) {
+              retryAt.current = Date.now();
+              void cloud.stream(audioBlobId).then(url => setSource({blobId:audioBlobId,url})).catch(()=>setFailedBlobId(audioBlobId));
+            } else setFailedBlobId(audioBlobId);
+          }}
           aria-label={title + ' music video'}
           className={inlineBackdrop ? 'syro-cinematic-video' : 'h-full w-full object-contain'}
         />

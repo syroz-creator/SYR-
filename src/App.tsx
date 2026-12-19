@@ -1,3 +1,4 @@
+import * as cloud from './cloud';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
@@ -465,7 +466,7 @@ export default function App(props: AppProps) {
     query.addEventListener('change', resize);
     return () => query.removeEventListener('change', resize);
   }, []);
-  const mobile = !window.syroDesktop && (props.iphone || compact || location.pathname === '/mobile');
+  const mobile = !!cloud.account || !window.syroDesktop && (props.iphone || compact || location.pathname === '/mobile');
   return (
     <LibraryProvider>
       <PlayerProvider>

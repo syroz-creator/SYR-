@@ -1,3 +1,4 @@
+import * as cloud from '../cloud';
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
@@ -111,7 +112,7 @@ export const LyricsView: React.FC<LyricsViewProps> = ({ lyricsText, onOpenLyrics
     return (
       <section className="syro-lyrics-empty" aria-label="Lyrics">
         <h2>No lyrics for this track</h2>
-        <button type="button" onClick={onOpenLyricsEditor}>Add or import lyrics</button>
+        {cloud.canEdit() && <button type="button" onClick={onOpenLyricsEditor}>Add or import lyrics</button>}
       </section>
     );
   }

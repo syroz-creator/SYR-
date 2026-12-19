@@ -1,3 +1,43 @@
+# SYRO 3 cloud integration
+
+The existing Render static site serves /iphone/. Both public Vite settings in
+.env.example are required for cloud mode. Without them the existing local
+players and account flow remain active. Cloud mode uses the mobile interface
+on all screen sizes. Keep the existing static service. The legacy render.yaml
+describes a separate disk-backed service and must not be applied for this setup.
+
+The SQL migration in supabase/migrations creates the catalog, private account
+records, reservation and request controls. The media Edge Function verifies
+Supabase access tokens with Auth before any privileged action. With modern
+asymmetric signing keys the gateway must allow the function to validate the
+token itself. Require email confirmation, restrict redirect URLs to the app,
+and bind SYRO_OWNER_UUID only to the confirmed owner's Auth UUID.
+SYRO_ORIGIN is the exact https origin with no trailing slash.
+Use a private R2 Standard bucket, a bucket-scoped read/write key and the
+account S3 endpoint. Allow GET, HEAD and PUT CORS for the app origin,
+Range and Content-Type headers, exposing Content-Range, Accept-Ranges,
+Content-Length and ETag. Keep public bucket URLs disabled.
+
+Owners use Settings to import device data or a verified SYRO backup folder.
+Review rights before publishing. Repeat an interrupted import with the same
+files to resume existing multipart uploads. Delete stale drafts to release
+reservations. Media is stored in original quality, artwork as JPEG previews.
+Catalog edits and private records refresh on focus. Concurrent edits to a
+single private record use last write wins.
+
+Reservations allow 9 billion bytes including 200 KB per cover. The database
+write guard starts at 450 MB. The function admits 90 calls per user per minute
+and 150,000 monthly across users. These counters exclude direct database
+traffic, unauthenticated invocations and repeated R2 requests. Provider
+metering is required before activation. There is no guaranteed spending cap.
+Existing bucket data outside this catalog is not counted. Signed URLs may
+remain usable until expiry after unpublishing.
+
+Run npm test, npm run lint, npm run build and npm run test:cloud (Chrome).
+The cloud tests use disposable PostgreSQL and simulated HTTP responses.
+Deno checks supabase/functions/media/index.ts separately. Provider acceptance,
+actual migration, device playback and usage verification remain outstanding.
+
 # SYRO
 
 SYRO is a local-first music player for Windows and macOS. Import your own audio and MP4 music videos, build playlists, edit metadata and lyrics, and customize playback with an equalizer and crossfade.

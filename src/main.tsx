@@ -1,3 +1,4 @@
+import * as cloud from './cloud';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { AccountScreen } from './components/AccountScreen';
@@ -8,7 +9,8 @@ import './index.css';
 const root = createRoot(document.getElementById('root')!);
 const accounts = window.syroDesktop;
 
-if (accounts) {
+import {CloudApp} from "./CloudApp";
+if(cloud.client){root.render(<CloudApp/>)} else if (accounts) {
   void accounts.accountName().then((name) => {
     root.render(name ? <App accountName={name} onSignOut={accounts.signOut} /> : <AccountScreen accounts={accounts} />);
   }).catch(() => root.render(<p role="alert" className="p-6">Could not open the account screen.</p>));

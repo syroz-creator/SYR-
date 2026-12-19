@@ -43,7 +43,7 @@ async function* chunks(blob: Blob) {
   }
 }
 
-async function hashBlob(blob: Blob, write?: (bytes: Uint8Array, first: boolean) => Promise<void>) {
+export async function hashBlob(blob: Blob, write?: (bytes: Uint8Array, first: boolean) => Promise<void>) {
   const hash = sha256.create();
   let first = true;
   for await (const bytes of chunks(blob)) {

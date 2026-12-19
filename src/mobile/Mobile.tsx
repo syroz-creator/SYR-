@@ -1,4 +1,6 @@
-﻿import React, { useMemo, useRef, useState, useEffect } from 'react';
+import * as cloud from '../cloud';
+﻿import {CloudSettings} from "../CloudApp";
+import React, { useMemo, useRef, useState, useEffect } from 'react';
 import {
   Home,
   Search,
@@ -101,6 +103,8 @@ export function Mobile({
     [selection, select] = useState<{ id: string; index?: number }>();
   const [message, notify] = useState(''),
     [busy, setBusy] = useState(false);
+  const [saved,setSaved]=useState<string[]>([])
+  useEffect(()=>{if(cloud.account)void cloud.preference<string[]>('saved').then(v=>setSaved(v??[])).catch(cloud.report)},[])
   const input = useRef<HTMLInputElement>(null);
   const scroll = useRef(0),
     main = useRef<HTMLElement>(null);
@@ -126,7 +130,8 @@ export function Mobile({
     for (const a of albums) a.items.sort((a, b) => (a.trackNumber ?? 0) - (b.trackNumber ?? 0));
     return { added, recent, artists, albums, lists, liked, byId };
   }, [tracks, playlists, playlistCovers, artistPortraits]);
-  const group = [...lists, ...albums, ...artists, liked].find((g) => g.id === detail);
+  const listening:Group={id:'history',name:'Listening history',items:lib.history.flatMap(h=>byId.get(h.trackId)??[])}
+  const group = [...lists, ...albums, ...artists, liked,listening].find((g) => g.id === detail);
   const target = selection && byId.get(selection.id);
   const settings = detail === 'settings';
   const current = p.hasPlaybackSession ? p.currentTrack : null;
@@ -184,7 +189,7 @@ export function Mobile({
     show(null);
     fn();
   };
-  const importButton = (
+  const importButton = cloud.account ? null : (
     <button className="pill" disabled={busy} onClick={pick}>
       <Import size={18} />
       Import music
@@ -207,8 +212,8 @@ export function Mobile({
       <div className="vinyl">
         <Disc3 size={82} strokeWidth={1.25} />
       </div>
-      <h1>Your sound, in SYRO</h1>
-      <p>Bring your songs and music videos together. Listen right from this device.</p>
+      <h1>{cloud.account?"No published songs yet":"Your sound, in SYRO"}</h1>
+      {!cloud.account && <p>Bring your songs and music videos together. Listen right from this device.</p>}
       {importButton}
     </div>
   );
@@ -269,6 +274,11 @@ export function Mobile({
             <Art group={group} />
           </div>
           <h1>{group.name}</h1>
+          {cloud.account&&!group.playlist&&!['history','liked'].includes(group.id)&&<button onClick={async()=>{
+            const next=saved.includes(group.id)?saved.filter(id=>id!==group.id):[...saved,group.id]
+            await cloud.save('preferences','saved',next)
+            setSaved(next)
+          }}>{saved.includes(group.id)?'Remove from library':'Save to library'}</button>}
           <div className="line">
             <p className="grow">
               {group.subtitle && group.subtitle + ' · '}
@@ -327,7 +337,7 @@ export function Mobile({
           <h2>{query.trim() ? 'Songs' : 'Recently added'}</h2>
           {rows(results)}
           {!results.length && (
-            <p>{tracks.length ? 'No matching songs' : 'Import music to search your library.'}</p>
+            <p>{tracks.length ? 'No matching songs' : 'No songs available.'}</p>
           )}
         </>
       );
@@ -385,6 +395,10 @@ export function Mobile({
                 Liked songs · {liked.items.length}
               </button>
             )}
+            {!home&&cloud.account&&<>
+            <button className="line" onClick={()=>visit("history")}>Listening history</button>
+            {cards([...artists,...albums].filter(g=>saved.includes(g.id)),'Saved albums and artists')}
+            </>}
             {cards(lists, 'Your playlists')}
             {!tracks.length ? (
               banner
@@ -422,7 +436,7 @@ export function Mobile({
         )}
       </>
     );
-  }, [lib, detail, tab, filter, query, current?.id, p.playCollection, busy, accountName, onSignOut]);
+  }, [saved, lib, detail, tab, filter, query, current?.id, p.playCollection, busy, accountName, onSignOut]);
   const drag = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -430,7 +444,7 @@ export function Mobile({
   }, [sheet]);
   return (
     <div className="phone" style={{ '--tint': color } as React.CSSProperties}>
-      <input
+      {!cloud.account && <input
         hidden
         ref={input}
         type="file"
@@ -440,7 +454,7 @@ export function Mobile({
           void load(Array.from(e.target.files || []));
           e.target.value = '';
         }}
-      />
+      />}
       <main
         ref={main}
         key={detail || tab}
@@ -512,10 +526,10 @@ export function Mobile({
               {sheet === 'Create' && (
                 <>
                   {create}
-                  <button className="line" disabled={busy} onClick={pick}>
+                  {!cloud.account && <button className="line" disabled={busy} onClick={pick}>
                     <Import />
                     Import music
-                  </button>
+                  </button>}
                 </>
               )}
               {(sheet === 'New playlist' || sheet === 'Rename') && (
@@ -571,14 +585,14 @@ export function Mobile({
                       Remove from playlist
                     </button>
                   )}
-                  <button className="line" onClick={() => show('Edit')}>
+                  {cloud.canEdit() && <><button className="line" onClick={() => show('Edit')}>
                     <Pencil />
                     Edit song and lyrics
                   </button>
                   <button className="line" onClick={() => show('Delete song')}>
                     <Trash2 />
                     Delete song
-                  </button>
+                  </button></>}
                 </>
               )}
               {sheet === 'Options' && !target && group?.playlist && (
@@ -771,6 +785,7 @@ function Preferences({
             />
           </label>
         ))}
+      {cloud.account && <CloudSettings/>}
       {signOut && <button onClick={signOut}>Sign out</button>}
     </>
   );

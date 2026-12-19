@@ -1,3 +1,4 @@
+import * as cloud from '../cloud';
 ﻿import React, { useRef, useState } from 'react';
 import {
   Play,
@@ -146,7 +147,7 @@ export function MobilePlayer({
               <Mic2 />
               Lyrics
             </button>
-            {panel === 'lyrics' && (
+            {cloud.canEdit() && panel === 'lyrics' && (
               <button aria-label="Edit lyrics" onClick={edit}>
                 <Pencil />
               </button>

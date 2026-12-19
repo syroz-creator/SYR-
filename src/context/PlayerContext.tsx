@@ -1,3 +1,4 @@
+import * as cloud from '../cloud';
 import React, {
   createContext,
   useCallback,
@@ -66,7 +67,7 @@ interface PlaybackSession {
 
 function readPlaybackSession(): PlaybackSession | null {
   try {
-    const session = JSON.parse(localStorage.getItem(PLAYBACK_SESSION_KEY) ?? 'null');
+    const session = JSON.parse(localStorage.getItem(PLAYBACK_SESSION_KEY+cloud.account) ?? 'null');
     if (
       session &&
       Array.isArray(session.queueIds) &&
@@ -176,7 +177,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const savePlaybackSession = useCallback(() => {
     if (!playbackSession.current) return;
     try {
-      localStorage.setItem(PLAYBACK_SESSION_KEY, JSON.stringify(playbackSession.current));
+      if(cloud.account) void cloud.save("preferences","queue",playbackSession.current).catch(cloud.report);
+      localStorage.setItem(PLAYBACK_SESSION_KEY+cloud.account, JSON.stringify(playbackSession.current));
     } catch {
       // Keep the current session usable if storage is full or unavailable.
     }
@@ -205,7 +207,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       engine.preparePlayback();
 
       try {
-        const blob = await getTrackAudioBlob(tr.audioBlobId);
+        const blob = cloud.account ? await cloud.stream(tr.id) : await getTrackAudioBlob(tr.audioBlobId);
         if (request !== loadRequest.current || engineRef.current !== engine) return;
         if (!blob) {
           setAudioError(`Audio file missing from local storage for "${tr.title}".`);
@@ -215,7 +217,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (request !== loadRequest.current || engineRef.current !== engine) return;
         loadedTrackId.current = tr.id;
         setHasPlaybackSession(true);
-        void recordPlaybackStart(tr.id);
+        if (!cloud.account || position === 0) void recordPlaybackStart(tr.id);
       } catch (err) {
         if (request !== loadRequest.current) return;
         const message = err instanceof Error ? err.message : 'Playback blocked by browser.';
@@ -283,10 +285,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   nextTrackRef.current = nextTrack;
   prevTrackRef.current = prevTrack;
+  const resume = useRef(startIndexInEngine);
+  resume.current = startIndexInEngine;
+  const lastRetry = useRef(0);
+  const resumePosition = useRef(0);
 
   useEffect(() => {
     const engine = new AudioEngine({
       onTimeUpdate: (cur, dur) => {
+        resumePosition.current = cur;
         setCurrentTime(cur);
         if (dur > 0) setDuration(dur);
       },
@@ -300,6 +307,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setIsPlaying(playing);
       },
       onError: (msg) => {
+        const id = loadedTrackId.current;
+        if (cloud.account && id && Date.now()-lastRetry.current > 30000) {
+          lastRetry.current = Date.now();
+          void resume.current(id, false, resumePosition.current);
+          return;
+        }
+        if (cloud.account) loadedTrackId.current = null;
         setAudioError(msg);
         setIsPlaying(false);
       },
