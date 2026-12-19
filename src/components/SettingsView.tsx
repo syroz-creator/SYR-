@@ -9,7 +9,6 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { CloudSyncSettings } from './CloudSyncSettings';
 import { useLibrary } from '../context/LibraryContext';
 import {
   EQ_FREQUENCIES,
@@ -19,7 +18,7 @@ import { ACCENT_SWATCHES, EQ_PRESETS, exportPlaylistM3U, formatBytes, parseM3UPl
 import type { LibraryBackupPayload } from '../utils/db';
 import { exportPortableLibrary, importPortableLibrary } from '../utils/libraryBackup';
 
-export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }) => {
+export const SettingsView: React.FC = () => {
   const {
     tracks,
     playlists,
@@ -194,7 +193,6 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
       )}
 
       {/* Appearance */}
-      {accountName && <CloudSyncSettings accountName={accountName} />}
 
       <section className="p-5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] space-y-6">
         <h2 className="text-lg font-bold text-zinc-900 dark:text-white">

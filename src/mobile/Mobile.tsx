@@ -21,7 +21,7 @@ import {
   ArrowDown,
   Pencil,
   Trash2,
-  UserRound,
+  Settings,
 } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -85,13 +85,7 @@ function indexMusic(tracks: Track[], artist: boolean, portraits: Record<string, 
   return [...map.values()];
 }
 
-export function Mobile({
-  accountName,
-  onSignOut,
-}: {
-  accountName?: string;
-  onSignOut?: () => void | Promise<void>;
-}) {
+export function Mobile() {
   const lib = useLibrary(),
     p = usePlayer();
   const { tracks, playlists, playlistCovers, artistPortraits } = lib;
@@ -263,7 +257,7 @@ export function Mobile({
   const matches = (v: string) => v.toLowerCase().includes(query.trim().toLowerCase());
   const page = useMemo(() => {
     if (lib.isLoading) return <p role="status">Loading library…</p>;
-    if (settings) return <Preferences accountName={accountName} signOut={onSignOut} />;
+    if (settings) return <Preferences />;
     if (group)
       return (
         <>
@@ -346,7 +340,7 @@ export function Mobile({
         <div className="chips">
           {home && (
             <button aria-label="Settings" className="avatar" onClick={() => visit('settings')}>
-              {accountName?.[0] || <UserRound size={19} />}
+              <Settings size={19} />
             </button>
           )}
           {filters.map((f) => (
@@ -425,7 +419,7 @@ export function Mobile({
         )}
       </>
     );
-  }, [lib, detail, tab, filter, query, current?.id, p.playCollection, busy, accountName, onSignOut]);
+  }, [lib, detail, tab, filter, query, current?.id, p.playCollection, busy]);
   const drag = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -711,13 +705,7 @@ export function Mobile({
   );
 }
 
-function Preferences({
-  accountName,
-  signOut,
-}: {
-  accountName?: string;
-  signOut?: () => void | Promise<void>;
-}) {
+function Preferences() {
   const [transfer,setTransfer] = useState('');
   const [working,setWorking] = useState(false);
   const folder=useRef<HTMLInputElement>(null);
@@ -740,7 +728,7 @@ function Preferences({
   return (
     <>
       <h1>Settings</h1>
-      <p>{accountName || 'SYRO · On this device'}</p>
+      <p>Music stored on this device</p>
       <h2>Appearance</h2>
       <label className="line">
         Dark mode
@@ -809,7 +797,6 @@ function Preferences({
         }}/>
         <output>{transfer}</output>
       </>}
-      {signOut && <button onClick={signOut}>Sign out</button>}
     </>
   );
 }

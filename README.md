@@ -14,17 +14,17 @@ npm ci
 npm run desktop
 ```
 
-Sign in with your original local SYRO username to open your existing library. New accounts start empty. Import music from Home or Your Library, or drop files onto the app. Playback and account data stay on this device. The browser and desktop app have separate libraries.
+SYRO opens directly into one local library. Drop music or videos onto the window, or choose Import music. No account, network connection or server is required.
 
-Electron uses its platform-specific user-data directory for account records and the per-account Chromium partition for IndexedDB. Each device stores its own playlists, preferences, and imported media. The default Electron profile lives under `%APPDATA%` on Windows and `~/Library/Application Support/` on macOS.
+The desktop library lives in the local-music partition under the Electron user-data folder. Browser libraries are separate. Anyone using the same operating-system profile can open this library.
 
 ## Move your library between computers
 
 1. In the desktop app, open **Settings / Local library / Export library** and choose where to save the backup folder.
 2. Copy the entire `SYRO Library …` folder to your other computer. Keep `manifest.json` and the `media` folder together.
-3. Sign in to a local account on the other computer and choose **Settings / Local library / Import backup folder**. Select the copied folder.
+3. On the other computer choose **Settings / Local library / Import backup folder**. Select the copied folder.
 
-The backup includes the original audio and video files, playlists and their track order, favorites, artwork, edited metadata, lyrics, listening history, and Settings preferences. Sign-in credentials stay on each device. Import checks the media files before saving and matches duplicates by file content. Backup metadata and settings take effect, and favorites from either library are kept.
+The backup includes the original audio and video files, playlists and their track order, favorites, artwork, edited metadata, lyrics, listening history, and Settings preferences. Import checks the media files before saving and matches duplicates by file content. Backup metadata and settings take effect, and favorites from either library are kept.
 
 ## Develop and test
 
@@ -57,7 +57,7 @@ Run this on a Mac to generate separate Apple Silicon and Intel DMG and ZIP artif
 
 ## macOS validation
 
-The desktop project uses platform-independent paths and configures native macOS traffic lights and app reactivation. The macOS runtime and packages require validation on a Mac. Test launch and account reopen, importing audio and MP4 files, playback and seeking, switching video and audio views, fullscreen, selecting an output device, and packaging for both architectures.
+The desktop project uses platform-independent paths and configures native macOS traffic lights and app reactivation. The macOS runtime and packages require validation on a Mac. Test launch and library persistence, importing audio and MP4 files, playback and seeking, switching video and audio views, fullscreen, selecting an output device, and packaging for both architectures.
 
 ## Video and playlist controls
 

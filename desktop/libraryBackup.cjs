@@ -6,7 +6,7 @@ const path = require('node:path');
 const chunkSize = 4 * 1024 * 1024;
 const mediaPath = /^media\/(?:0|[1-9][0-9]*)\.[a-z0-9]{1,8}$/;
 
-function registerLibraryBackup(getAccountWindow) {
+function registerLibraryBackup(getLibraryWindow) {
   const exports = new Map();
 
   async function discard(sender, job) {
@@ -16,7 +16,7 @@ function registerLibraryBackup(getAccountWindow) {
   }
 
   ipcMain.handle('backup:start', async (event) => {
-    const window = getAccountWindow(event);
+    const window = getLibraryWindow(event);
     const sender = event.sender;
     if (exports.has(sender)) throw new Error('A library export is already in progress.');
     const job = { busy: true, staging: null, destination: null, files: new Set() };
@@ -46,7 +46,7 @@ function registerLibraryBackup(getAccountWindow) {
 
   function handle(name, action) {
     ipcMain.handle('backup:' + name, async (event, ...args) => {
-      getAccountWindow(event);
+      getLibraryWindow(event);
       const sender = event.sender;
       const job = exports.get(sender);
       if (!job || job.busy) throw new Error('No library export is ready.');
