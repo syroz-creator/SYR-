@@ -79,6 +79,15 @@ export function personal({ id, liked, playCount, totalListeningMs, lastPlayedAt 
 export async function catalog(): Promise<Track[]> {
   const stats = new Map((await rows<Track>('stats')).map((t) => [t.id, t]));
   const result: Track[] = [];
+  if (owner) {
+    const entries: {id:string;metadata:Track;ready:boolean}[] = await media('list');
+    const ready = entries.filter(e=>e.ready);
+    const art:Record<string,string> = {};
+    for(let i=0;i<ready.length;i+=200){
+      Object.assign(art,await media('artwork',{id:ready.slice(i,i+200).map(e=>e.id)}));
+    }
+    return ready.map(({id,metadata})=>({...metadata,...stats.get(id),coverDataUrl:art[id]??null,id,audioBlobId:id}));
+  }
   for (let from = 0; ; from += 200) {
     const { data } = await client!
       .from('catalog')

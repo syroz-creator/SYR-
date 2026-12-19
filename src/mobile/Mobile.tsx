@@ -189,7 +189,8 @@ export function Mobile({
     show(null);
     fn();
   };
-  const importButton = cloud.account ? null : (
+  const importButton = cloud.account ? (cloud.owner ?
+    <button className="pill" onClick={()=>visit('studio')}><Import size={18}/> Add songs</button> : null) : (
     <button className="pill" disabled={busy} onClick={pick}>
       <Import size={18} />
       Import music
@@ -214,6 +215,7 @@ export function Mobile({
       </div>
       <h1>{cloud.account?"No published songs yet":"Your sound, in SYRO"}</h1>
       {!cloud.account && <p>Bring your songs and music videos together. Listen right from this device.</p>}
+      {cloud.owner && <p>Use Add songs to upload files or import your local library.</p>}
       {importButton}
     </div>
   );
@@ -266,6 +268,7 @@ export function Mobile({
   const matches = (v: string) => v.toLowerCase().includes(query.trim().toLowerCase());
   const page = useMemo(() => {
     if (lib.isLoading) return <p role="status">Loading library…</p>;
+    if (detail === 'studio' && cloud.owner) return <CloudSettings/>;
     if (settings) return <Preferences accountName={accountName} signOut={onSignOut} />;
     if (group)
       return (
@@ -348,6 +351,7 @@ export function Mobile({
         {!home && (
           <div className="line">
             <h1 className="grow">Your Library</h1>
+            {cloud.account && window.syroDesktop && <button className="pill" onClick={()=>{sessionStorage.setItem('localMode','1');location.reload()}}>Local library</button>}
             {importButton}
           </div>
         )}
@@ -526,6 +530,7 @@ export function Mobile({
               {sheet === 'Create' && (
                 <>
                   {create}
+                  {cloud.owner && <button className="line" onClick={action(()=>visit('studio'))}><Import/> Add songs</button>}
                   {!cloud.account && <button className="line" disabled={busy} onClick={pick}>
                     <Import />
                     Import music

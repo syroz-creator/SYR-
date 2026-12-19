@@ -216,19 +216,20 @@ export function CloudSettings() {
       ? { library: backup.library, media: new Map([...backup.media].map(([id, m]) => [id, m.blob])) }
       : await readPortableLibrary();
     const pending = library.tracks.filter((t) => !entries.some((e) => e.id === t.id));
-    const total = pending.reduce((n, t) => n + 200000 + (media.get(t.audioBlobId)?.size ?? 0), 0);
+    const total = pending.filter(t=>(media.get(t.audioBlobId)?.size??0)<=50000000).reduce((n,t)=>n+200000+(media.get(t.audioBlobId)?.size??0),0);
     const oversized = pending.filter(t=>(media.get(t.audioBlobId)?.size??0)>50000000);
-    if(oversized.length) throw Error(oversized.length+' files exceed 50 MB. No uploads started. Total with artwork allowance '+total+' bytes.');
+    const skipped = new Set(oversized.map(t=>t.id));
     check(total);
     if (
       !confirm(
-        'Reserve ' +
+        (skipped.size ? skipped.size+' files exceed 50 MB and will stay local. ' : '') + 'Reserve ' +
           total +
           ' new bytes as drafts and copy this device’s playlists, history and preferences to your account?',
       )
     )
       return;
     for (const track of library.tracks) {
+      if(skipped.has(track.id)) continue;
       const file = media.get(track.audioBlobId);
       if (!file) throw Error('Missing ' + track.title);
       {
@@ -242,7 +243,7 @@ export function CloudSettings() {
     for (const h of library.history) await cloud.save('history', h.id, h);
     await cloud.save('preferences', 'settings', library.settings);
     await cloud.save('preferences', 'searches', library.recentSearches);
-    setStatus('Copied. Review drafts before publishing.');
+    setStatus('Copied. '+skipped.size+' oversized files stayed local. Review drafts before publishing.');
   }
   return (
     <section className={panel}>
@@ -321,7 +322,7 @@ export function CloudSettings() {
             </output>
             {entries.map((e) => (
               <article key={e.id} className="border-t border-white/10 py-3">
-                <strong>{e.metadata.title}</strong>
+                <strong>{e.metadata.title}</strong> {e.published?'Published':'Private draft'}
                 <p>
                   {e.metadata.artist} · {e.metadata.album}
                 </p>

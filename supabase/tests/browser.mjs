@@ -20,10 +20,10 @@ try {
       const path = new URL(request.url()).pathname;
       const user = { id: owner ? 'owner' : 'listener', email: 'test@example.com', user_metadata: {} };
       let json = [];
-      if (path.includes('/rest/v1/catalog'))
+      if (path.includes('/rest/v1/catalog') || (path.includes('functions/v1/media') && request.postDataJSON()?.action==='list'))
         json = [
           {
-            id: 'song',
+            id: 'song',ready:true,published:false,
             metadata: {
               title: 'Shared recording',
               artist: 'Example',
@@ -97,6 +97,14 @@ try {
     await page.getByText('Sign out', { exact: true }).waitFor();
     assert.equal(await page.getByText('Catalog studio').count(), Number(owner));
     assert.equal(await page.getByText('Import music', { exact: true }).count(), 0);
+    await page.getByRole('button',{name:'Your Library',exact:true}).click();
+    const add=page.getByRole('button',{name:'Add songs',exact:true});
+    assert.equal(await add.count(),Number(owner));
+    if(owner){
+      await add.click();
+      await page.getByText('Drop or select music and videos').waitFor();
+      await page.getByText('Private draft').first().waitFor();
+    }
     assert.deepEqual(errors, []);
     await page.close();
   }
