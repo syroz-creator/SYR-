@@ -13,10 +13,11 @@ asymmetric signing keys the gateway must allow the function to validate the
 token itself. Require email confirmation, restrict redirect URLs to the app,
 and bind SYRO_OWNER_UUID only to the confirmed owner's Auth UUID.
 SYRO_ORIGIN is the exact https origin with no trailing slash.
-Use a private R2 Standard bucket, a bucket-scoped read/write key and the
-account S3 endpoint. Allow GET, HEAD and PUT CORS for the app origin,
-Range and Content-Type headers, exposing Content-Range, Accept-Ranges,
-Content-Length and ETag. Keep public bucket URLs disabled.
+Use the private syro-media bucket created by the storage migration.
+Set STORAGE_REGION to the project region and store the Supabase S3 access
+key and secret as STORAGE_S3_ACCESS_KEY_ID and STORAGE_S3_SECRET_ACCESS_KEY
+only in Edge Function secrets. The 50 MB object limit applies before upload.
+The Windows beta runs locally without credentials and includes a size report in Settings.
 
 Owners use Settings to import device data or a verified SYRO backup folder.
 Review rights before publishing. Repeat an interrupted import with the same
@@ -25,10 +26,10 @@ reservations. Media is stored in original quality, artwork as JPEG previews.
 Catalog edits and private records refresh on focus. Concurrent edits to a
 single private record use last write wins.
 
-Reservations allow 9 billion bytes including 200 KB per cover. The database
+Reservations allow 900 million bytes including 200 KB per cover. The database
 write guard starts at 450 MB. The function admits 90 calls per user per minute
 and 150,000 monthly across users. These counters exclude direct database
-traffic, unauthenticated invocations and repeated R2 requests. Provider
+traffic, unauthenticated invocations and repeated storage requests. Provider
 metering is required before activation. There is no guaranteed spending cap.
 Existing bucket data outside this catalog is not counted. Signed URLs may
 remain usable until expiry after unpublishing.

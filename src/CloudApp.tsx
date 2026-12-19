@@ -177,13 +177,14 @@ export function CloudSettings() {
   }
   function check(bytes: number) {
     if (!rights) throw Error('Confirm distribution rights first.');
-    if (usage.bytes + bytes > 9e9)
+    if (usage.bytes + bytes > 9e8)
       throw Error(
-        'Need ' + bytes + ' bytes. Available ' + (9e9 - usage.bytes) + ' bytes. Select fewer files.',
+        'Need ' + bytes + ' bytes. Available ' + (9e8 - usage.bytes) + ' bytes. Select fewer files.',
       );
   }
   function upload(files: FileList) {
     const list = Array.from(files);
+    if (list.some(f=>f.size>50000000)) return setStatus('Select files up to 50 MB each. No uploads started.');
     void run(async () => {
       check(
         list.reduce(
@@ -215,6 +216,8 @@ export function CloudSettings() {
       : await readPortableLibrary();
     const pending = library.tracks.filter((t) => !entries.some((e) => e.id === t.id));
     const total = pending.reduce((n, t) => n + 200000 + (media.get(t.audioBlobId)?.size ?? 0), 0);
+    const oversized = pending.filter(t=>(media.get(t.audioBlobId)?.size??0)>50000000);
+    if(oversized.length) throw Error(oversized.length+' files exceed 50 MB. No uploads started. Total with artwork allowance '+total+' bytes.');
     check(total);
     if (
       !confirm(
@@ -265,9 +268,9 @@ export function CloudSettings() {
               ))}
             </details>
           )}
-          <meter className="w-full" value={usage.bytes} max={1e10} high={8e9} />
+          <meter className="w-full" value={usage.bytes} max={1e9} high={8e8} />
           <small>
-            {(usage.bytes / 1e9).toFixed(3)} GB reserved · 9 GB limit / 10 GB
+            {(usage.bytes / 1e9).toFixed(3)} GB reserved · 900 MB limit / 1 GB
             <br />
             Database {(usage.database / 1e6).toFixed(1)} MB · {usage.users} users · {usage.calls} function
             requests this month

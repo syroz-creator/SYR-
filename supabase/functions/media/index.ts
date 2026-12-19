@@ -16,11 +16,11 @@ import { getSignedUrl } from 'npm:@aws-sdk/s3-request-presigner@3.1190.0';
 const env = (key: string) => Deno.env.get(key)!;
 const admin = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'));
 const s3 = new S3Client({
-  region: 'auto',
-  endpoint: env('R2_ENDPOINT'),
+  region: env('STORAGE_REGION'),
+  endpoint: env('SUPABASE_URL').replace('.supabase.co', '.storage.supabase.co') + '/storage/v1/s3',
   forcePathStyle: true,
   requestChecksumCalculation: 'WHEN_REQUIRED',
-  credentials: { accessKeyId: env('R2_ACCESS_KEY_ID'), secretAccessKey: env('R2_SECRET_ACCESS_KEY') },
+  credentials: { accessKeyId: env('STORAGE_S3_ACCESS_KEY_ID'), secretAccessKey: env('STORAGE_S3_SECRET_ACCESS_KEY') },
 });
 const headers = {
   'Access-Control-Allow-Origin': env('SYRO_ORIGIN'),
@@ -67,7 +67,7 @@ Deno.serve(async (req) => {
                 row.id,
                 await getSignedUrl(
                   s3,
-                  new GetObjectCommand({ Bucket: env('R2_BUCKET'), Key: row.digest + '.jpg' }),
+                  new GetObjectCommand({ Bucket: 'syro-media', Key: row.digest + '.jpg' }),
                   { expiresIn: 3600 },
                 ),
               ]),
@@ -98,7 +98,7 @@ Deno.serve(async (req) => {
       if (body.length > 200000 || body[0] !== 255 || body[1] !== 216) throw Error('Invalid artwork');
       await s3.send(
         new PutObjectCommand({
-          Bucket: env('R2_BUCKET'),
+          Bucket: 'syro-media',
           Key: digest + '.jpg',
           Body: body,
           ContentType: 'image/jpeg',
@@ -110,13 +110,14 @@ Deno.serve(async (req) => {
     }
     if (action === 'reserve') {
       const ext = String(tags.fileName).split('.').pop()!.toLowerCase();
+      if (size > 50000000) return reply('Free storage allows 50 MB per file', 413);
       if (!Object.hasOwn(types, ext) || !Number.isSafeInteger(size) || !size)
         return reply('Unsupported file', 400);
       const { error } = await admin.rpc('reserve_media', { track: id, hash, size_bytes: size, tags });
       if (error) return reply(error.code === '23505' ? 'Duplicate' : 'Check storage or metadata size', 409);
       await artwork(hash);
       const { data: pending } = await catalog().select('upload_id').eq('id', id).single().throwOnError();
-      const base = { Bucket: env('R2_BUCKET'), Key: hash };
+      const base = { Bucket: 'syro-media', Key: hash };
       const update = { metadata: tags, upload_id: pending.upload_id };
       if (!update.upload_id) {
         const created = await s3.send(
@@ -134,7 +135,7 @@ Deno.serve(async (req) => {
     }
     const { data: row } = await catalog().select().eq('id', id).single();
     if (!row || (!owner && !row.published)) return reply('Unavailable', 404);
-    const object = { Bucket: env('R2_BUCKET'), Key: row.digest };
+    const object = { Bucket: 'syro-media', Key: row.digest };
     if (action === 'play' && row.ready)
       return reply({ url: await getSignedUrl(s3, new GetObjectCommand(object), { expiresIn: 900 }) });
     if (!owner) return reply('Forbidden', 403);

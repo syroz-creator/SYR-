@@ -2,7 +2,7 @@ create table public.catalog (
  id text primary key check(length(id) between 1 and 150),
  upload_id text,
  digest text unique not null check(digest ~ '^[a-f0-9]{64}$'),
- bytes bigint not null check(bytes between 1 and 9000000000),
+ bytes bigint not null check(bytes between 1 and 50000000),
  metadata jsonb not null check(octet_length(metadata::text)<400000),
  ready boolean default false not null,
  published boolean default false not null check(not published or ready)
@@ -36,7 +36,7 @@ returns void language plpgsql security definer set search_path='' as $$
 begin
  perform pg_advisory_xact_lock(784122);
  if exists(select from public.catalog where digest=hash and id=track and bytes=size_bytes and not ready) then return; end if;
- if (select coalesce(sum(bytes+200000),0) from public.catalog)+size_bytes+200000>9000000000
+ if (select coalesce(sum(bytes+200000),0) from public.catalog)+size_bytes+200000>900000000
  or pg_database_size(current_database())>450000000 then raise exception 'Storage limit'; end if;
  insert into public.catalog(id,digest,bytes,metadata) values(track,hash,size_bytes,tags);
 end $$;
