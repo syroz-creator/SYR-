@@ -106,10 +106,15 @@ const AppShell: React.FC<AppProps> = ({ accountName, onSignOut, iphone }) => {
 
   const likedCount = useMemo(() => tracks.filter((t) => t.liked).length, [tracks]);
 
+  const openImport = () => {
+    if (!cloud.canEdit()) return;
+    if (cloud.account) navigateFromPlayer({name:'settings'});
+    else setImportOpen(true);
+  };
   const handleGlobalDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setGlobalDragActive(false);
-    if (importOpen || !e.dataTransfer.types.includes('Files')) return;
+    if (cloud.account || importOpen || !e.dataTransfer.types.includes('Files')) return;
     setDroppedFiles(readAllFilesFromDataTransfer(e.dataTransfer));
     setImportOpen(true);
   };
@@ -166,7 +171,8 @@ const AppShell: React.FC<AppProps> = ({ accountName, onSignOut, iphone }) => {
           <PlaybackMenu className="syro-playback-profile" label={accountName ? `Profile for ${accountName}` : 'Profile'}
           icon={accountName ? <span>{Array.from(accountName)[0]?.toLocaleUpperCase()}</span> : <UserRound size={17} />}
           items={[
-            { label: 'Import music', onSelect: () => setImportOpen(true) },
+            ...(cloud.canEdit() ? [{ label: cloud.account ? 'Add songs' : 'Import music', onSelect: openImport }] : []),
+            ...(cloud.account && window.syroDesktop ? [{ label: 'Local library', onSelect: () => { sessionStorage.setItem('localMode','1'); location.reload(); } }] : []),
             { label: 'Listening stats', onSelect: () => navigateFromPlayer({ name: 'wrapped' }) },
             { label: 'Settings', onSelect: () => navigateFromPlayer({ name: 'settings' }) },
             ...(accountName && onSignOut ? [{ label: `Sign out of ${accountName}`, onSelect: signOut }] : []),
@@ -182,7 +188,7 @@ const AppShell: React.FC<AppProps> = ({ accountName, onSignOut, iphone }) => {
     <div
       className={`syro-app-frame h-dvh w-full overflow-hidden flex flex-col text-zinc-900 dark:text-zinc-100 ${iphone ? 'syro-iphone' : ''}`}
       onDragOver={(e) => {
-        if (!importOpen && e.dataTransfer.types.includes('Files')) {
+        if (!cloud.account && !importOpen && e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
           setGlobalDragActive(true);
         }
@@ -215,7 +221,7 @@ const AppShell: React.FC<AppProps> = ({ accountName, onSignOut, iphone }) => {
           playlistCovers={playlistCovers}
           likedCount={likedCount}
           tracks={tracks}
-          onOpenImport={() => setImportOpen(true)}
+          onOpenImport={openImport}
           onCreatePlaylist={async (name) => {
             const pl = await createPlaylist(name);
             setView({ name: 'playlist', playlistId: pl.id });
@@ -224,7 +230,7 @@ const AppShell: React.FC<AppProps> = ({ accountName, onSignOut, iphone }) => {
           onCloseMobileMenu={() => setMobileMenuOpen(false)}
         />
 
-        <main ref={mainRef} className="syro-main @container/tracks flex-1 min-w-0 overflow-y-auto relative">
+        <main ref={mainRef} data-cloud={cloud.account ? view.name : undefined} className="syro-main @container/tracks flex-1 min-w-0 overflow-y-auto relative">
           {/* Mobile Top Header (scrolls with content so fixed bottom bars stay <= 13% viewport height) */}
           <header className="lg:hidden h-[48px] px-4 border-b border-black/[0.06] dark:border-white/[0.06] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -244,16 +250,16 @@ const AppShell: React.FC<AppProps> = ({ accountName, onSignOut, iphone }) => {
                 <SyroLogo size="sm" />
               </button>
             </div>
-            <button
+            {cloud.canEdit() && (<button
               type="button"
-              onClick={() => setImportOpen(true)}
+              onClick={openImport}
               aria-label="Import Music"
               className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
             >
               <FolderPlus size={14} />
               <span>Import</span>
-            </button>
+            </button>)}
           </header>
           {audioError && (
             <div
@@ -297,7 +303,7 @@ const AppShell: React.FC<AppProps> = ({ accountName, onSignOut, iphone }) => {
               {view.name === 'home' && (
                 <HomeView
                   onNavigate={setView}
-                  onOpenImport={() => setImportOpen(true)}
+                  onOpenImport={openImport}
                 />
               )}
               {view.name === 'search' && (
@@ -313,7 +319,7 @@ const AppShell: React.FC<AppProps> = ({ accountName, onSignOut, iphone }) => {
                   key={view.tab ?? 'songs'}
                   initialTab={view.tab}
                   onNavigate={setView}
-                  onOpenImport={() => setImportOpen(true)}
+                  onOpenImport={openImport}
                   onEditTrack={setEditingTrack}
                 />
               )}
@@ -427,7 +433,7 @@ const AppShell: React.FC<AppProps> = ({ accountName, onSignOut, iphone }) => {
         navigation={playbackNavigation}
         onOpenArtist={(artistName) => navigateFromPlayer({ name: 'artist', artistName })}
         onOpenLyricsEditor={() => {
-          if (currentTrack) setEditingTrack(currentTrack);
+          if (cloud.canEdit() && currentTrack) setEditingTrack(currentTrack);
         }}
       />
       <ImportModal
@@ -466,11 +472,11 @@ export default function App(props: AppProps) {
     query.addEventListener('change', resize);
     return () => query.removeEventListener('change', resize);
   }, []);
-  const mobile = !!cloud.account || !window.syroDesktop && (props.iphone || compact || location.pathname === '/mobile');
+  const mobile = compact && !window.syroDesktop;
   return (
     <LibraryProvider>
       <PlayerProvider>
-        {mobile ? <Mobile {...props} /> : <AppShell {...props} />}
+        {mobile ? <Mobile {...props} /> : <AppShell {...props} iphone={false} />}
       </PlayerProvider>
     </LibraryProvider>
   );

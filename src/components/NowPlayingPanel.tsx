@@ -1,3 +1,4 @@
+import * as cloud from '../cloud';
 import { useMemo, useState } from 'react';
 import { Film, Heart, Music2, Maximize2, MoreHorizontal, Play, X } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
@@ -117,10 +118,10 @@ export function NowPlayingPanel({ onOpenLyrics, onClose, onOpenArtist, onEditTra
                   title="Favorites" className="rounded-full p-2 hover:bg-white/10 aria-pressed:text-[var(--accent)]">
                   <Heart size={19} fill={currentTrack.liked ? 'currentColor' : 'none'} />
                 </button>
-                <button type="button" onClick={() => onEditTrack(currentTrack)} aria-label="Edit track details"
+                {cloud.canEdit() && (<button type="button" onClick={() => onEditTrack(currentTrack)} aria-label="Edit track details"
                   title="Edit track details" className="rounded-full p-2 hover:bg-white/10">
                   <MoreHorizontal size={20} />
-                </button>
+                </button>)}
               </div>
             </div>
           </div>
@@ -198,10 +199,10 @@ export function NowPlayingPanel({ onOpenLyrics, onClose, onOpenArtist, onEditTra
           <section className="space-y-3 border-t border-[var(--syro-line)] pt-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">Credits</h3>
-              <button type="button" onClick={() => onEditTrack(currentTrack)}
+              {cloud.canEdit() && (<button type="button" onClick={() => onEditTrack(currentTrack)}
                 className="text-xs font-medium text-zinc-600 hover:underline dark:text-zinc-300">
                 {credits.length ? 'Edit credits' : 'Add credits'}
-              </button>
+              </button>)}
             </div>
             <div>
               <p className="text-sm font-semibold">{currentTrack.artist}</p>

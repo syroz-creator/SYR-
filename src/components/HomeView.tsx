@@ -1,3 +1,4 @@
+import * as cloud from '../cloud';
 import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Disc3, Pause, Play, Shuffle } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
@@ -168,8 +169,8 @@ export function HomeView({ onNavigate, onOpenImport }: { onNavigate: (view: AppV
     <div className="mx-auto max-w-lg px-6 py-20 text-center">
       <Disc3 size={35} className="mx-auto mb-4 text-[var(--accent)]" />
       <h1 className="text-3xl font-bold">Make SYRO yours</h1>
-      <p className="mb-5 mt-2 text-sm text-zinc-600 dark:text-[var(--syro-secondary)]">Add songs and music videos from this device to start listening.</p>
-      <button type="button" onClick={onOpenImport} className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-contrast)]">Import music</button>
+      <p className="mb-5 mt-2 text-sm text-zinc-600 dark:text-[var(--syro-secondary)]">{cloud.account ? 'No songs available yet.' : 'Import your music to start listening.'}</p>
+      {cloud.canEdit() && (<button type="button" onClick={onOpenImport} className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-contrast)]">Import music</button>)}
     </div>
   );
 
@@ -182,8 +183,15 @@ export function HomeView({ onNavigate, onOpenImport }: { onNavigate: (view: AppV
         </button>
       ) : (
         <section aria-label="Quick access">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <h1 className="text-lg font-bold tracking-tight">Home</h1>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            {cloud.account ? (
+              <nav aria-label="Browse music" className="syro-browse">
+                <button aria-current="page" onClick={()=>onNavigate({name:'home'})}>All</button>
+                {(['songs','playlists','albums'] as const).map((tab,i)=>
+                  <button key={tab} onClick={()=>onNavigate({name:'library',tab})}>{['Music','Playlists','Albums'][i]}</button>
+                )}
+              </nav>
+            ) : <h1 className="text-lg font-bold tracking-tight">Home</h1>}
             <button type="button" onClick={() => void playCollection(tracks, 0, true)}
               className="flex items-center gap-2 rounded-full bg-black/5 px-3 py-2 text-xs font-semibold hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15">
               <Shuffle size={15} /> Shuffle library

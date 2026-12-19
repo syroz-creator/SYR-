@@ -1,3 +1,5 @@
+import * as cloud from '../cloud';
+import {CloudSettings} from '../CloudApp';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -195,6 +197,7 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
         </div>
       )}
 
+      {cloud.account ? <CloudSettings/> : <>
       <section className="rounded-2xl p-5 bg-white dark:bg-[var(--syro-panel)] space-y-3">
         <h2 className="font-semibold">Supabase Free storage check</h2>
         <p>Local mode. No files uploaded.</p>
@@ -205,7 +208,7 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
           {tooLarge.map(t=><p key={t.id}>{t.title} ({(t.fileSize/1e6).toFixed(2)} MB)</p>)}
         </details>}
       </section>
-      {accountName && <CloudSyncSettings accountName={accountName} />}
+      {accountName && <CloudSyncSettings accountName={accountName} />}</>}
 
       <section className="p-5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] space-y-6">
         <h2 className="text-lg font-bold text-zinc-900 dark:text-white">
@@ -473,7 +476,7 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
       </section>
 
       {/* Storage, Backup & Playlists */}
-      <section className="p-5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] space-y-5">
+      {!cloud.account && (<section className="p-5 rounded-2xl bg-white dark:bg-[var(--syro-panel)] border border-black/[0.06] dark:border-white/[0.06] space-y-5">
         <div className="flex items-center gap-2">
           <HardDrive size={18} className="text-[var(--accent)]" />
           <h2 className="text-lg font-bold text-zinc-900 dark:text-white">
@@ -625,7 +628,7 @@ export const SettingsView: React.FC<{ accountName?: string }> = ({ accountName }
             </div>
           )}
         </div>
-      </section>
+      </section>)}
     </div>
   );
 };

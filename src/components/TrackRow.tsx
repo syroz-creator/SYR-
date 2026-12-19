@@ -1,3 +1,4 @@
+import * as cloud from '../cloud';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -298,7 +299,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
                 <ListPlus size={15} />
                 <span>Add to queue</span>
               </button>
-              <button
+              {cloud.canEdit() && (<button
                 type="button"
                 onClick={() => {
                   onEditMetadata();
@@ -308,7 +309,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
               >
                 <Pencil size={15} />
                 <span>Edit song info & lyrics</span>
-              </button>
+              </button>)}
 
               {playlists.length > 0 && (
                 <div className="my-1 border-t border-black/10 dark:border-white/10 pt-1">
@@ -359,7 +360,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
                 </button>
               )}
 
-              {onDeleteTrack && (
+              {cloud.canEdit() && onDeleteTrack && (
                 <button
                   type="button"
                   onClick={() => {

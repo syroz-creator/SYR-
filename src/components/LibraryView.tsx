@@ -1,3 +1,4 @@
+import * as cloud from '../cloud';
 import React, { useMemo, useState } from 'react';
 import { FolderPlus, Heart, Play, Plus, Shuffle } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
@@ -89,15 +90,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             <Plus size={15} />
             <span>New Playlist</span>
           </button>
-          <button
+          {cloud.canEdit() && (<button
             type="button"
             onClick={onOpenImport}
             className="px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
           >
             <FolderPlus size={15} />
-            <span>Import Music</span>
-          </button>
+            <span>{cloud.account?'Add songs':'Import Music'}</span>
+          </button>)}
         </div>
       </div>
 
@@ -202,7 +203,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   <p>No liked songs yet. Tap the heart icon on any track to save it here.</p>
                 </div>
               ) : (
-                <p>No tracks in your library yet. Import audio files to begin.</p>
+                <p>No songs available yet.</p>
               )}
             </div>
           ) : (

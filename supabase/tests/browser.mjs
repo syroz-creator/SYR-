@@ -26,7 +26,7 @@ try {
             id: 'song',ready:true,published:false,
             metadata: {
               title: 'Shared recording',
-              artist: 'Example',
+              artist: 'Example',genre:'Pop',lyricsText:'[00:00]Shared lyrics',fileName:'sample.wav',fileSize:48044,
               album: 'First',
               format: 'WAV',
               addedAt: 1,
@@ -34,7 +34,7 @@ try {
               totalListeningMs: 0,
               dominantColor: '#222222',
               duration: 3,
-              lyricsText: '[00:00]Test',
+
             },
           },
         ];
@@ -105,6 +105,16 @@ try {
       await page.getByText('Drop or select music and videos').waitFor();
       await page.getByText('Private draft').first().waitFor();
     }
+    await page.setViewportSize({width:1440,height:900});
+    await page.locator('.syro-sidebar:visible').first().waitFor();
+    await page.getByRole('button',{name:'Music',exact:true}).click();
+    await page.getByText('Shared recording').first().waitFor();
+    assert.equal(await page.getByRole('button',{name:'Add songs',exact:true}).count(),Number(owner));
+    await page.getByLabel('Open lyrics',{exact:true}).click();
+    await page.getByLabel('Lyrics',{exact:true}).first().waitFor();
+    await page.getByLabel('Enter fullscreen',{exact:true}).click();
+    await page.waitForFunction(()=>!!document.fullscreenElement);
+    await page.evaluate(()=>document.exitFullscreen());
     assert.deepEqual(errors, []);
     await page.close();
   }

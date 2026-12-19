@@ -1,3 +1,4 @@
+import * as cloud from '../cloud';
 import React from 'react';
 import { Disc3, Ellipsis, Film, Maximize, Mic2, Music2, Minimize, UserRound, X } from 'lucide-react';
 import { PlaybackMenu } from './PlaybackMenu';
@@ -68,7 +69,7 @@ export function PlaybackToolbar({
         <Mic2 size={17} />
       </button>
       <PlaybackMenu label="Playback options" icon={<Ellipsis size={19} />} items={[
-        { label: 'Edit or import lyrics', onSelect: onEditLyrics },
+        ...(cloud.canEdit() ? [{ label: 'Edit or import lyrics', onSelect: onEditLyrics }] : []),
         { label: 'Equalizer & crossfade', onSelect: () => onSelect('eq') },
       ]} />
       <span title={fullscreen ? 'Already in fullscreen' : fullscreenAvailable ? 'Enter fullscreen' : 'Fullscreen unavailable'}>

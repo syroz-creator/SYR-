@@ -1,3 +1,4 @@
+import * as cloud from '../cloud';
 import React, { useMemo, useState } from 'react';
 import {
   Clock,
@@ -164,7 +165,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <Plus size={20} />
           </button>
           <PlaybackMenu className="syro-library-menu" label="Library actions" icon={<Ellipsis size={20} />} items={[
-            { label: 'Import music', onSelect: () => { onOpenImport(); if (isMobileDrawer) onCloseMobileMenu(); } },
+            ...(cloud.canEdit() ? [{ label: cloud.account ? 'Add songs' : 'Import music', onSelect: () => { onOpenImport(); if (isMobileDrawer) onCloseMobileMenu(); } }] : []),
             { label: 'Listening stats', onSelect: () => { onNavigate({ name: 'wrapped' }); if (isMobileDrawer) onCloseMobileMenu(); } },
             { label: 'Settings', onSelect: () => { onNavigate({ name: 'settings' }); if (isMobileDrawer) onCloseMobileMenu(); } },
           ]} />
