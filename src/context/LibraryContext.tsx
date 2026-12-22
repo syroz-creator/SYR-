@@ -373,7 +373,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
           album: target.album,
           genre: target.genre,
           playedAt: now,
-          durationListenedMs: 5000,
+          durationListenedMs: 0,
         };
         await appendHistoryEvent(event);
         setHistory((prev) => [event, ...prev]);

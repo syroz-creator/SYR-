@@ -33,6 +33,7 @@ export class AudioEngine {
   private deckA: Deck;
   private deckB: Deck;
   private activeDeckKey: 'A' | 'B' = 'A';
+  private transition = 0;
   private crossfadeSeconds = appleMobile ? 0 : 3;
   private crossfadeFiredForCurrentTrack = false;
   private isCrossfading = false;
@@ -172,6 +173,7 @@ export class AudioEngine {
       await this.ctx.resume().catch(() => {});
     }
 
+    const transition = ++this.transition;
     const nextUrl = URL.createObjectURL(blob);
     this.crossfadeFiredForCurrentTrack = false;
 
@@ -209,6 +211,7 @@ export class AudioEngine {
 
       await incoming.audio.play();
       window.setTimeout(() => {
+        if (transition !== this.transition) return;
         outgoing.audio.pause();
         outgoing.audio.currentTime = 0;
         this.isCrossfading = false;
@@ -216,6 +219,7 @@ export class AudioEngine {
       return;
     }
 
+    this.isCrossfading = false;
     // Immediate switch on active deck
     this.getInactiveDeck().audio.pause();
     if (outgoing.objectUrl) URL.revokeObjectURL(outgoing.objectUrl);
@@ -249,6 +253,8 @@ export class AudioEngine {
   }
 
   public pause(): void {
+    ++this.transition;
+    this.isCrossfading = false;
     this.deckA.audio.pause();
     this.deckB.audio.pause();
   }

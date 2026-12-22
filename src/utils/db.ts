@@ -31,7 +31,24 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reduceMotion: false,
 };
 
-function openDatabase(): Promise<IDBDatabase> {
+// Backup and restore own their short-lived connections. Normal reads and writes
+// share one, including simultaneous requests during startup.
+let shared: Promise<IDBDatabase> | undefined;
+function openDatabase() {
+  if (!shared) {
+    shared = connectDatabase().then(db => {
+      db.onversionchange = () => { shared = undefined; db.close(); };
+      db.onclose = () => { shared = undefined; };
+      return db;
+    }, error => {
+      shared = undefined;
+      throw error;
+    });
+  }
+  return shared;
+}
+
+function connectDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
@@ -271,7 +288,7 @@ const STARTER_TRACK_IDS = new Set([
 const STARTER_PLAYLIST_IDS = new Set(['pl-late-night-focus', 'pl-warm-analog']);
 
 export async function removeStarterLibrary(): Promise<void> {
-  const db = await openDatabase();
+  const db = await connectDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction([STORE_TRACKS, STORE_AUDIO, STORE_PLAYLISTS, STORE_HISTORY], 'readwrite');
     const tracks = tx.objectStore(STORE_TRACKS);
@@ -380,7 +397,7 @@ export async function exportLibraryBackup(): Promise<LibraryBackupPayload> {
 }
 
 export async function replaceLibrarySnapshot(snapshot: LibrarySnapshot): Promise<void> {
-  const db = await openDatabase();
+  const db = await connectDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction([STORE_TRACKS, STORE_PLAYLISTS, STORE_HISTORY, STORE_META, STORE_AUDIO], 'readwrite');
     const tracks = tx.objectStore(STORE_TRACKS);
@@ -476,7 +493,7 @@ function readRequest<T>(request: IDBRequest<T>): Promise<T> {
 }
 
 async function libraryTransaction<T>(mode: IDBTransactionMode, run: (tx: IDBTransaction) => Promise<T>): Promise<T> {
-  const db = await openDatabase();
+  const db = await connectDatabase();
   try {
     const tx = db.transaction([STORE_TRACKS, STORE_AUDIO, STORE_PLAYLISTS, STORE_HISTORY, STORE_META], mode);
     const done = new Promise<void>((resolve, reject) => {

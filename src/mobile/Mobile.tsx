@@ -86,6 +86,33 @@ function indexMusic(tracks: Track[], artist: boolean, portraits: Record<string, 
   return [...map.values()];
 }
 
+// Limit DOM work on long libraries without truncating the playback queue.
+function SongRows({ items, render }: {
+  items: Track[];
+  render: (track: Track, index: number) => React.ReactNode;
+}) {
+  const [limit, setLimit] = useState(60);
+  const more = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const node = more.current;
+    if (!node || !('IntersectionObserver' in window)) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        setLimit(count => count + 60);
+      }
+    }, { root: node.closest('main'), rootMargin: '700px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [limit, items.length]);
+  return <>
+    {items.slice(0, limit).map(render)}
+    {limit < items.length && (
+      <button ref={more} onClick={() => setLimit(count => count + 60)}>Show more songs</button>
+    )}
+  </>;
+}
+
 export function Mobile() {
   const lib = useLibrary(),
     p = usePlayer();
@@ -123,7 +150,10 @@ export function Mobile() {
     for (const a of albums) a.items.sort((a, b) => (a.trackNumber ?? 0) - (b.trackNumber ?? 0));
     return { added, recent, artists, albums, lists, liked, byId };
   }, [tracks, playlists, playlistCovers, artistPortraits]);
-  const group = [...lists, ...albums, ...artists, liked].find((g) => g.id === detail);
+  const group = useMemo(() => detail
+    ? lists.find(g => g.id === detail) ?? albums.find(g => g.id === detail)
+      ?? artists.find(g => g.id === detail) ?? (liked.id === detail ? liked : undefined)
+    : undefined, [lists, albums, artists, liked, detail]);
   const target = selection && byId.get(selection.id);
   const settings = detail === 'settings';
   const current = p.hasPlaybackSession ? p.currentTrack : null;
@@ -211,10 +241,11 @@ export function Mobile() {
     </div>
   );
   const rows = (items: Track[]) =>
-    items.map((t, i) => (
+    <SongRows key={tab === 'Search' ? query : detail || tab} items={items} render={(t, i) => (
       <div className="line song" key={t.id + i}>
         <button
           className="line grow"
+          onPointerDown={() => p.prepareTrack(t)}
           onClick={() =>
             p.playCollection(items, i, undefined, { id: detail || tab, label: group?.name || tab })
           }
@@ -234,7 +265,7 @@ export function Mobile() {
           <Ellipsis />
         </button>
       </div>
-    ));
+    )} />;
   function cards(groups: Group[], title?: string) {
     if (!groups.length) return null;
     return (
@@ -256,7 +287,8 @@ export function Mobile() {
       </section>
     );
   }
-  const matches = (v: string) => v.toLowerCase().includes(query.trim().toLowerCase());
+  const term = query.trim().toLowerCase();
+  const matches = (v: string) => v.toLowerCase().includes(term);
   const page = useMemo(() => {
     if (lib.isLoading) return <p role="status">Loading library…</p>;
     if (settings) return <Preferences />;
@@ -307,8 +339,8 @@ export function Mobile() {
         </>
       );
     if (tab === 'Search') {
-      const results = added.filter((t) => matches([t.title, t.artist, t.album].join(' ')));
-      const groups = [...lists, ...artists, ...albums].filter((g) => matches(g.name));
+      const results = !query.trim() ? added : added.filter((t) => matches([t.title, t.artist, t.album].join(' ')));
+      const groups = !query.trim() ? [] : [...lists, ...artists, ...albums].filter((g) => matches(g.name));
       return (
         <>
           <h1>Search</h1>
@@ -369,7 +401,7 @@ export function Mobile() {
             {home && !!recent.length && (
               <div className="recent">
                 {recent.map((t, i) => (
-                  <button key={t.id} onClick={() => p.playCollection(recent, i)}>
+                  <button key={t.id} onPointerDown={() => p.prepareTrack(t)} onClick={() => p.playCollection(recent, i)}>
                     <span className="thumb">
                       <CoverArt src={photo(t)} alt={t.title} rounded="" />
                     </span>
@@ -393,7 +425,7 @@ export function Mobile() {
                   <h2>Recently added</h2>
                   <div className="rail">
                     {added.slice(0, 20).map((t, i) => (
-                      <button key={t.id} onClick={() => p.playCollection(added, i)}>
+                      <button key={t.id} onPointerDown={() => p.prepareTrack(t)} onClick={() => p.playCollection(added, i)}>
                         <span className="square">
                           <CoverArt src={photo(t)} alt={t.title} rounded="rounded-md" />
                         </span>

@@ -54,10 +54,10 @@ export function MobilePlayer({
       <small>{t.artist}</small>
     </span>
   );
-  const Toggle = p.isPlaying ? Pause : Play;
+  const Toggle = p.isPlaying || p.isStarting ? Pause : Play;
   const play = (
     <button
-      aria-label={p.isPlaying ? 'Pause' : 'Play'}
+      aria-label={p.isStarting ? 'Cancel playback' : p.isPlaying ? 'Pause' : 'Play'}
       className="transport"
       onClick={() => p.togglePlayPause()}
     >

@@ -17,6 +17,8 @@ type PlaybackSource = { id: string; label: string };
 interface PlayerContextValue {
   currentTrack: Track | null;
   hasPlaybackSession: boolean;
+  isStarting: boolean;
+  prepareTrack: (track: Track) => void;
   queue: Track[];
   queueIndex: number;
   isPlaying: boolean;
@@ -97,6 +99,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     updateSettings,
   } = useLibrary();
 
+  const [isStarting, setIsStarting] = useState(false);
+  const starting = useRef(false);
   const [hasPlaybackSession, setHasPlaybackSession] = useState(false);
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [originalQueueIds, setOriginalQueueIds] = useState<string[]>([]);
@@ -192,12 +196,62 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => window.removeEventListener('pagehide', savePlaybackSession);
   }, [savePlaybackSession]);
 
+  // Keep only two small local files warm. A touch and the following click
+  // share the same read, even when IndexedDB hasn't finished yet.
+  const warmFiles = useRef(new Map<string, Promise<Blob | null>>());
+  const prepareTrack = useCallback((track: Track) => {
+    const id = track.audioBlobId;
+    const cache = warmFiles.current;
+    if (cache.has(id) || !track.fileSize || track.fileSize > 16 * 1024 * 1024) return;
+    if (cache.size >= 2) cache.delete(cache.keys().next().value!);
+    const pending = getTrackAudioBlob(id).catch(() => null);
+    cache.set(id, pending);
+    void pending.then(blob => {
+      if (!blob && cache.get(id) === pending) cache.delete(id);
+    });
+  }, [getTrackAudioBlob]);
+
+  const upcoming = queue[queueIndex + 1] ?? (repeatMode === 'all' ? queue[0] : undefined);
+  useEffect(() => {
+    if (isPlaying && upcoming && !isStarting) prepareTrack(upcoming);
+  }, [isPlaying, isStarting, upcoming, prepareTrack]);
+
+  const pausePlayback = useCallback(() => {
+    ++loadRequest.current;
+    starting.current = false;
+    setIsStarting(false);
+    engineRef.current?.pause();
+    setIsPlaying(false);
+  }, []);
+
+  // Library deletions must not shift the displayed song away from the audio.
+  useEffect(() => {
+    if (isLoading || queue.length === queueIds.length) return;
+    const selected = queueIds[queueIndex];
+    const before = queueIds.slice(0, queueIndex).filter(id => trackMap.has(id)).length;
+    setQueueIds(queue.map(track => track.id));
+    setOriginalQueueIds(ids => ids.filter(id => trackMap.has(id)));
+    setQueueIndex(Math.min(before, queue.length - 1));
+    if (!trackMap.has(selected)) {
+      pausePlayback();
+      loadedTrackId.current = null;
+      setCurrentTime(0);
+      setDuration(queue[Math.min(before, queue.length - 1)]?.duration ?? 0);
+      setHasPlaybackSession(false);
+      try { localStorage.removeItem(PLAYBACK_SESSION_KEY); } catch { /* storage unavailable */ }
+    }
+  }, [isLoading, queue, queueIds, queueIndex, trackMap, pausePlayback]);
+
   const startIndexInEngine = useCallback(
     async (targetId: string, useCrossfade = false, position = 0) => {
       const tr = trackMap.get(targetId);
       const engine = engineRef.current;
       if (!tr || !engine) return;
       const request = ++loadRequest.current;
+      if (!useCrossfade) engine.pause();
+      starting.current = true;
+      setIsStarting(true);
+      setHasPlaybackSession(true);
       loadedTrackId.current = null;
       setAudioError(null);
       setDuration(tr.duration);
@@ -205,7 +259,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       engine.preparePlayback();
 
       try {
-        const blob = await getTrackAudioBlob(tr.audioBlobId);
+        const cached = warmFiles.current.get(tr.audioBlobId);
+        warmFiles.current.delete(tr.audioBlobId);
+        const blob = (cached && await cached) || await getTrackAudioBlob(tr.audioBlobId);
         if (request !== loadRequest.current || engineRef.current !== engine) return;
         if (!blob) {
           setAudioError(`Audio file missing from local storage for "${tr.title}".`);
@@ -214,12 +270,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await engine.loadAndPlayBlob(blob, useCrossfade, position);
         if (request !== loadRequest.current || engineRef.current !== engine) return;
         loadedTrackId.current = tr.id;
-        setHasPlaybackSession(true);
         void recordPlaybackStart(tr.id);
       } catch (err) {
         if (request !== loadRequest.current) return;
         const message = err instanceof Error ? err.message : 'Playback blocked by browser.';
         setAudioError(message);
+      } finally {
+        if (request === loadRequest.current) {
+          starting.current = false;
+          setIsStarting(false);
+        }
       }
     },
     [trackMap, getTrackAudioBlob, recordPlaybackStart],
@@ -248,13 +308,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setQueueIndex(0);
         await startIndexInEngine(ids[0], fromCrossfade);
       } else {
-        engineRef.current?.pause();
+        pausePlayback();
         engineRef.current?.seek(0);
         setIsPlaying(false);
         setCurrentTime(0);
       }
     },
-    [startIndexInEngine],
+    [startIndexInEngine, pausePlayback],
   );
 
   const prevTrack = useCallback(async () => {
@@ -287,11 +347,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     const engine = new AudioEngine({
       onTimeUpdate: (cur, dur) => {
+        if (starting.current) return;
         setCurrentTime(cur);
         if (dur > 0) setDuration(dur);
       },
       onTrackEnded: () => {
-        void nextTrackRef.current(false);
+        if (!starting.current) void nextTrackRef.current(false);
       },
       onCrossfadeTrigger: () => {
         void nextTrackRef.current(true);
@@ -319,14 +380,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     engineRef.current.setEqualizerBands(settings.eqBands);
   }, [settings.volume, settings.crossfadeSeconds, settings.eqBands, isMuted]);
 
-  // Listening time accumulator while playing
+  // Batch library updates and flush partial listening time on pause or switch.
+  const playingId = isPlaying && !isStarting ? currentTrack?.id : undefined;
   useEffect(() => {
-    if (!isPlaying || !currentTrack) return;
-    const interval = window.setInterval(() => {
-      void recordListeningTime(currentTrack.id, 5000);
-    }, 5000);
-    return () => window.clearInterval(interval);
-  }, [isPlaying, currentTrack, recordListeningTime]);
+    if (!playingId) return;
+    let since = performance.now();
+    const flush = () => {
+      const now = performance.now();
+      const elapsed = Math.round(now - since);
+      since = now;
+      if (elapsed > 0) void recordListeningTime(playingId, elapsed);
+    };
+    const timer = window.setInterval(flush, 30000);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [playingId, recordListeningTime]);
 
   // Media Session API (hardware media keys & OS lock screen metadata)
   useEffect(() => {
@@ -342,9 +414,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? [{ src: currentTrack.coverDataUrl, sizes: '512x512', type: 'image/jpeg' }]
           : [],
       });
+    } catch { /* artwork support varies by browser */ }
+  }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.album, currentTrack?.coverDataUrl]);
+
+  const resumeRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentTrack) return;
+    try {
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-      navigator.mediaSession.setActionHandler('play', () => { if (!isPlaying) void togglePlayPause(); });
-      navigator.mediaSession.setActionHandler('pause', () => engineRef.current?.pause());
+      navigator.mediaSession.setActionHandler('play', () => { if (!isPlaying && !starting.current) void resumeRef.current(); });
+      navigator.mediaSession.setActionHandler('pause', pausePlayback);
       navigator.mediaSession.setActionHandler('nexttrack', () => void nextTrackRef.current(false));
       navigator.mediaSession.setActionHandler('previoustrack', () => void prevTrackRef.current());
       navigator.mediaSession.setActionHandler('seekto', (details) => {
@@ -356,7 +435,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore if unsupported
     }
-  });
+  }, [isPlaying, currentTrack?.id, pausePlayback]);
 
   const [playbackSource, setPlaybackSource] = useState<PlaybackSource | null>(null);
 
@@ -410,9 +489,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    if (isPlaying) {
-      engineRef.current?.pause();
-      setIsPlaying(false);
+    if (isPlaying || starting.current) {
+      pausePlayback();
     } else if (loadedTrackId.current !== currentTrack.id) {
       await startIndexInEngine(currentTrack.id, false, currentTime);
     } else {
@@ -422,7 +500,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setAudioError(error instanceof Error ? error.message : 'Playback blocked by browser.');
       }
     }
-  }, [currentTrack, tracks, isPlaying, currentTime, playTrack, startIndexInEngine]);
+  }, [currentTrack, tracks, isPlaying, currentTime, playTrack, startIndexInEngine, pausePlayback]);
+  resumeRef.current = togglePlayPause;
 
   const seek = useCallback((seconds: number) => {
     engineRef.current?.seek(seconds);
@@ -475,6 +554,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const playNextInQueue = useCallback((track: Track) => {
+    const current = stateRef.current.currentTrack?.id;
+    setOriginalQueueIds(prev => {
+      const next = [...prev];
+      next.splice(current ? prev.indexOf(current) + 1 : 0, 0, track.id);
+      return next;
+    });
     setQueueIds((prev) => {
       const next = [...prev];
       const insertAt = Math.max(0, stateRef.current.queueIndex + 1);
@@ -485,6 +570,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const removeFromQueue = useCallback((index: number) => {
     if (index === stateRef.current.queueIndex) return;
+    const removed = stateRef.current.queueIds[index];
+    if (!removed) return;
+    setOriginalQueueIds(prev => {
+      const original = prev.indexOf(removed);
+      return prev.filter((_, idx) => idx !== original);
+    });
     setQueueIds((prev) => prev.filter((_, idx) => idx !== index));
     if (index < stateRef.current.queueIndex) {
       setQueueIndex((idx) => Math.max(0, idx - 1));
@@ -511,6 +602,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const clearUpcomingQueue = useCallback(() => {
     const curId = stateRef.current.queueIds[stateRef.current.queueIndex];
     if (!curId) return;
+    setOriginalQueueIds([curId]);
     setQueueIds([curId]);
     setQueueIndex(0);
   }, []);
@@ -584,6 +676,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       value={{
         currentTrack,
         hasPlaybackSession,
+        isStarting,
+        prepareTrack,
         queue,
         queueIndex,
         isPlaying,
