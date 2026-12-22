@@ -343,8 +343,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : [],
       });
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-      navigator.mediaSession.setActionHandler('play', () => void togglePlayPause());
-      navigator.mediaSession.setActionHandler('pause', () => void togglePlayPause());
+      navigator.mediaSession.setActionHandler('play', () => { if (!isPlaying) void togglePlayPause(); });
+      navigator.mediaSession.setActionHandler('pause', () => engineRef.current?.pause());
       navigator.mediaSession.setActionHandler('nexttrack', () => void nextTrackRef.current(false));
       navigator.mediaSession.setActionHandler('previoustrack', () => void prevTrackRef.current());
       navigator.mediaSession.setActionHandler('seekto', (details) => {

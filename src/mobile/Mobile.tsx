@@ -1,3 +1,4 @@
+import { appleMobile } from '../audio/appleMobile';
 import { readAllFilesFromDataTransfer } from '../components/ImportModal';
 import { exportPortableLibrary, importPortableLibrary } from '../utils/libraryBackup';
 ﻿import React, { useMemo, useRef, useState, useEffect } from 'react';
@@ -134,6 +135,7 @@ export function Mobile() {
     'var(--accent)';
   const pick = () => {
     show(null);
+    void navigator.storage?.persist?.().catch(() => false);
     input.current?.click();
   };
   async function load(files: File[]) {
@@ -755,6 +757,7 @@ function Preferences() {
         />
       </label>
       <h2>Playback</h2>
+      {appleMobile ? <p>Imported songs are saved on this device. Lock the screen while a song plays to keep listening. Crossfade and EQ are unavailable on iOS.</p> : <>
       <label className="line">
         Crossfade · {s.crossfadeSeconds}s
         <input
@@ -788,6 +791,7 @@ function Preferences() {
             />
           </label>
         ))}
+      </>}
       {window.syroLibraryBackup && <>
         <h2>Local library</h2>
         <button disabled={working} onClick={()=>void backup()}>Export library</button>

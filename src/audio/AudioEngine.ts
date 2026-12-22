@@ -1,3 +1,4 @@
+import { appleMobile, requestPlaybackSession } from './appleMobile';
 import { EQ_FREQUENCIES, type EqualizerBands } from '../types/music';
 
 type AudioOutputContext = AudioContext & { setSinkId?: (deviceId: string) => Promise<void> };
@@ -32,7 +33,7 @@ export class AudioEngine {
   private deckA: Deck;
   private deckB: Deck;
   private activeDeckKey: 'A' | 'B' = 'A';
-  private crossfadeSeconds = 3;
+  private crossfadeSeconds = appleMobile ? 0 : 3;
   private crossfadeFiredForCurrentTrack = false;
   private isCrossfading = false;
   private volume = 0.85;
@@ -96,7 +97,8 @@ export class AudioEngine {
   }
 
   private ensureAudioGraph() {
-    if (this.ctx) return;
+    // Keep iOS audio on the media element when the screen locks.
+    if (appleMobile || this.ctx) return;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
@@ -158,11 +160,13 @@ export class AudioEngine {
   }
 
   public preparePlayback(): void {
+    requestPlaybackSession();
     this.ensureAudioGraph();
     if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => {});
   }
 
   public async loadAndPlayBlob(blob: Blob, useCrossfade = false, position = 0): Promise<void> {
+    requestPlaybackSession();
     this.ensureAudioGraph();
     if (this.ctx && this.ctx.state === 'suspended') {
       await this.ctx.resume().catch(() => {});
@@ -233,6 +237,7 @@ export class AudioEngine {
   }
 
   public async play(): Promise<void> {
+    requestPlaybackSession();
     this.ensureAudioGraph();
     if (this.ctx && this.ctx.state === 'suspended') {
       await this.ctx.resume().catch(() => {});
@@ -275,13 +280,14 @@ export class AudioEngine {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(effective, this.ctx.currentTime, 0.02);
     } else {
+      this.deckA.audio.muted = this.deckB.audio.muted = muted;
       this.deckA.audio.volume = effective;
       this.deckB.audio.volume = effective;
     }
   }
 
   public setCrossfadeSeconds(seconds: number): void {
-    this.crossfadeSeconds = Math.max(0, Math.min(12, seconds));
+    this.crossfadeSeconds = appleMobile ? 0 : Math.max(0, Math.min(12, seconds));
   }
 
   public setEqualizerBands(bands: EqualizerBands): void {

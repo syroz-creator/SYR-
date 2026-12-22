@@ -36,6 +36,11 @@ export default defineConfig(() => {
             .replace('</head>', '  <meta name="apple-mobile-web-app-capable" content="yes" />\n  </head>');
           fs.writeFileSync(path.join(iphoneDir, 'index.html'), html);
 
+          // Static hosts need a real entry for older Home Screen shortcuts.
+          const mobileDir = path.join(distDir, 'mobile');
+          fs.mkdirSync(mobileDir, { recursive: true });
+          fs.writeFileSync(path.join(mobileDir, 'index.html'), html);
+
           const assetUrls = ['/iphone/', '/iphone/manifest.webmanifest', '/iphone/syro-waves.png', '/syro-icon.png', '/syro-icon.svg'];
           for (const directory of ['assets', 'src/assets/images']) {
             const assetDir = path.join(distDir, directory);
